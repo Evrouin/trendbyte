@@ -81,3 +81,13 @@ def tech_resolver() -> Iterator[TechResolver]:
     set_resolver(resolver)
     yield resolver
     set_resolver(None)
+
+
+@pytest.fixture(autouse=True)
+def ner_no_model() -> Iterator[None]:
+    """Serve NER from the alias ruler only; no registry lookups in unit tests."""
+    from src.categorization import ner
+
+    ner.set_model_source(lambda: None)
+    yield
+    ner.set_model_source(None)
