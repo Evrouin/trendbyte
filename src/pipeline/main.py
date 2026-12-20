@@ -94,6 +94,26 @@ def _dry_run_output(trends: list, renderer: ImageRenderer) -> None:
     logger.info("Image generated: %s", image)
 
 
+def _link_and_build_stats(db: DatabaseGateway, mention_ids: list[int]) -> None:
+    """Link new mentions to techs, then rebuild yesterday's and today's daily stats.
+
+    Failures are logged and do not stop the pipeline: the stats are derived data.
+    """
+    from datetime import timedelta
+
+    from src.features.daily_stats import build_day
+    from src.features.linking import link_mentions
+
+    try:
+        with db.connection() as conn:
+            link_mentions(conn, mention_ids)
+            today = datetime.now(UTC).date()
+            build_day(conn, today - timedelta(days=1))
+            build_day(conn, today)
+    except Exception:
+        logger.exception("Linking / daily stats failed")
+
+
 def run(dry_run: bool = False) -> None:
     """Execute the daily TrendByte pipeline."""
     config = Config.from_env()
@@ -125,8 +145,9 @@ def run(dry_run: bool = False) -> None:
     logger.info("Total mentions: %d", len(mentions))
 
     if not dry_run:
-        db.save_mentions(mentions)
+        new_ids = db.save_mentions_returning_ids(mentions)
         _register_new_techs(mentions, config.database_url)
+        _link_and_build_stats(db, new_ids)
 
     trends = _score_and_save(mentions, scorer, db if not dry_run else None, dry_run)
 
