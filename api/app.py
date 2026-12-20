@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -15,13 +16,15 @@ from api.middleware import CacheMiddleware, RequestSizeLimitMiddleware, Security
 from api.routes import categories, content, health, ml, news, predictions, reports, stats, trends
 from api.security import HMACMiddleware
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     try:
         await init_pool()
     except Exception:
-        pass
+        logger.exception("Database pool init failed; requests will fail until the DB is reachable")
     yield
     await close_pool()
 
