@@ -11,12 +11,17 @@ class Predictions:
     def __init__(self, conn: AsyncConnection[dict[str, Any]]) -> None:
         self._conn = conn
 
-    async def get_all(self, limit: int = 10) -> list[dict[str, Any]]:
+    async def get_all(self, limit: int = 10, source: str = "rule") -> list[dict[str, Any]]:
+        """Active predictions for approved names. `source` is 'rule' or 'model'."""
+        if source == "model":
+            origin = "p.model_version LIKE 'trend:%%'"
+        else:
+            origin = "(p.model_version IS NULL OR p.model_version LIKE 'rule:%%')"
         rows = await (
             await self._conn.execute(
                 "SELECT p.name, p.confidence, p.signals, p.url, p.predicted_at "
                 "FROM predictions p "
-                "WHERE p.status = 'active' AND " + approved_name("p.name") + " "
+                "WHERE p.status = 'active' AND " + origin + " AND " + approved_name("p.name") + " "
                 "ORDER BY p.predicted_at DESC, p.confidence DESC LIMIT %s",
                 (limit,),
             )

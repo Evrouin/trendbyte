@@ -123,6 +123,7 @@ python -m src.migrate            # Run migrations
 | REDDIT_CLIENT_ID | Yes | Reddit API client ID |
 | REDDIT_CLIENT_SECRET | Yes | Reddit API client secret |
 | REDDIT_USER_AGENT | Yes | Reddit API user agent |
+| PREDICTIONS_SOURCE | No | `rule` (default) serves rising-star rule predictions; `model` serves the trained trend model's predictions (`trend:v<N>`) |
 | TWITTER_API_KEY | No | X API consumer key |
 | TWITTER_API_SECRET | No | X API consumer secret |
 | TWITTER_ACCESS_TOKEN | No | X API access token |

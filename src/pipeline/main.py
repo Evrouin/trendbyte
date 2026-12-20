@@ -111,6 +111,14 @@ def _link_and_build_stats(db: DatabaseGateway, mention_ids: list[int]) -> None:
         build_day(conn, today)
 
 
+def _shadow_predict(database_url: str, top_n: int = 20) -> None:
+    """Store today's top trend-model predictions (shadow mode). Failures propagate."""
+    from src.ml.trend_model import shadow_predict
+
+    written = shadow_predict(database_url, top_n=top_n)
+    logger.info("Trend model shadow predictions written: %d", written)
+
+
 def run(dry_run: bool = False) -> None:
     """Execute the daily TrendByte pipeline."""
     config = Config.from_env()
@@ -189,6 +197,8 @@ def run(dry_run: bool = False) -> None:
             logger.info(
                 "  ⭐ %s (confidence=%.2f, signals=%s)", star.name, star.confidence, star.signals
             )
+
+    _shadow_predict(config.database_url)
 
     if not config.twitter_api_key or "--no-post" in sys.argv:
         logger.info("Twitter posting disabled — skipping")
