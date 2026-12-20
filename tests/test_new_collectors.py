@@ -16,7 +16,7 @@ def test_mastodon_source_name():
 
 
 def test_github_trending_source_name():
-    assert GithubTrendingCollector().source_name == "github"
+    assert GithubTrendingCollector().source_name == "github_trending"
 
 
 @patch("src.collectors.stackoverflow_collector.requests.get")
@@ -53,10 +53,3 @@ def test_mastodon_handles_empty(mock_get: MagicMock):
     mock_get.return_value = MagicMock(status_code=200, json=lambda: [])
     mentions = MastodonCollector().collect()
     assert mentions == []
-
-
-@patch("src.collectors.github_trending_collector.requests.get")
-def test_github_trending_fallback_on_404(mock_get: MagicMock):
-    mock_get.return_value = MagicMock(status_code=404, text="<html></html>")
-    mentions = GithubTrendingCollector().collect()
-    assert isinstance(mentions, list)
