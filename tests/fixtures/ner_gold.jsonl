@@ -53,14 +53,14 @@
 {"text": "Just finished my first Flutter app and I have some questions", "entities": [[23, 30, "TECH"]], "source": "reddit"}
 {"text": "r/rust: Announcing Axum 0.8", "entities": [[19, 23, "TECH"]], "source": "reddit"}
 {"text": "Need help with Docker compose networking, containers cannot reach each other", "entities": [[15, 21, "TECH"]], "source": "reddit"}
-{"text": "Is Tailwind CSS worth it for large projects?", "entities": [[3, 11, "TECH"]], "source": "reddit"}
+{"text": "Is Tailwind CSS worth it for large projects?", "entities": [[3, 11, "TECH"], [12, 15, "TECH"]], "source": "reddit"}
 {"text": "Why does my React component re-render every time?", "entities": [[12, 17, "TECH"]], "source": "reddit"}
 {"text": "Ubuntu 24.04 upgrade broke my NVIDIA drivers", "entities": [[0, 6, "TECH"], [30, 36, "TECH"]], "source": "reddit"}
 {"text": "TIL you can run Doom inside a PDF", "entities": [], "source": "reddit"}
 {"text": "Finally switched from VS Code to Neovim, AMA", "entities": [[22, 29, "TECH"], [33, 39, "TECH"]], "source": "reddit"}
 {"text": "Anyone else tired of JavaScript fatigue?", "entities": [[21, 31, "TECH"]], "source": "reddit"}
 {"text": "My cat knocked over my Raspberry Pi cluster", "entities": [[23, 35, "TECH"]], "source": "reddit"}
-{"text": "Django or FastAPI for a new REST API?", "entities": [[0, 6, "TECH"], [10, 17, "TECH"]], "source": "reddit"}
+{"text": "Django or FastAPI for a new REST API?", "entities": [[0, 6, "TECH"], [10, 17, "TECH"], [28, 32, "TECH"]], "source": "reddit"}
 {"text": "Seeking advice: moving from MySQL to PostgreSQL with zero downtime", "entities": [[28, 33, "TECH"], [37, 47, "TECH"]], "source": "reddit"}
 {"text": "Meme Monday: when the build passes but production is on fire", "entities": [], "source": "reddit"}
 {"text": "What is the best laptop for Linux development under $1500?", "entities": [[28, 33, "TECH"]], "source": "reddit"}
@@ -77,7 +77,7 @@
 {"text": "Why is Python so slow at loops and how does NumPy fix it?", "entities": [[7, 13, "TECH"], [44, 49, "TECH"]], "source": "reddit"}
 {"text": "How to Deploy a FastAPI App to AWS Lambda", "entities": [[16, 23, "TECH"], [31, 34, "TECH"]], "source": "devto"}
 {"text": "10 Git Commands Every Developer Should Know", "entities": [[3, 6, "TECH"]], "source": "devto"}
-{"text": "Building a REST API with Express and MongoDB", "entities": [[25, 32, "TECH"], [37, 44, "TECH"]], "source": "devto"}
+{"text": "Building a REST API with Express and MongoDB", "entities": [[11, 15, "TECH"], [25, 32, "TECH"], [37, 44, "TECH"]], "source": "devto"}
 {"text": "Getting Started with GraphQL and Apollo Server", "entities": [[21, 28, "TECH"], [33, 39, "TECH"]], "source": "devto"}
 {"text": "A Beginner's Guide to TypeScript Generics", "entities": [[22, 32, "TECH"]], "source": "devto"}
 {"text": "Why I Stopped Using Redux for State Management", "entities": [[20, 25, "TECH"]], "source": "devto"}
