@@ -7,6 +7,7 @@ from psycopg import AsyncConnection
 
 from api.cache import cached
 from api.database import get_db
+from src.catalog_sql import approved_name
 from src.repository import Mentions
 
 router = APIRouter(tags=["stats"])
@@ -22,11 +23,20 @@ async def get_stats(
     conn: AsyncConnection[dict[str, Any]] = Depends(get_db),
     mentions_repo: Mentions = Depends(get_mentions_repo),
 ) -> dict[str, Any]:
+    # total_mentions is the raw collected volume and is intentionally not name-filtered.
+    # total_trends and total_predictions only count reviewed (approved) tech names.
     mentions = await (await conn.execute("SELECT COUNT(*) as total FROM mentions")).fetchone()
     trends = await (
-        await conn.execute("SELECT COUNT(DISTINCT name) as total FROM trends")
+        await conn.execute(
+            "SELECT COUNT(DISTINCT name) as total FROM trends WHERE " + approved_name("name")
+        )
     ).fetchone()
-    predictions = await (await conn.execute("SELECT COUNT(*) as total FROM predictions")).fetchone()
+    predictions = await (
+        await conn.execute(
+            "SELECT COUNT(*) as total FROM predictions "
+            "WHERE status = 'active' AND " + approved_name("name")
+        )
+    ).fetchone()
     sources = await mentions_repo.get_sources()
     latest_run = await (
         await conn.execute("SELECT MAX(collected_at) as last_run FROM mentions")

@@ -44,7 +44,8 @@ class Predictions:
         rows = await (
             await self._conn.execute(
                 "SELECT name, COUNT(*) as count, AVG(confidence) as avg_confidence "
-                "FROM predictions GROUP BY name HAVING COUNT(*) >= %s "
+                "FROM predictions WHERE status = 'active' AND " + approved_name("name") + " "
+                "GROUP BY name HAVING COUNT(*) >= %s "
                 "ORDER BY avg_confidence DESC",
                 (min_count,),
             )
