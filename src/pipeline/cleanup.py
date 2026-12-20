@@ -27,7 +27,7 @@ class DataCleaner:
         summary["mentions_merged"] = self._merge_duplicate_mentions(conn)
         summary["predictions_normalized"] = self._normalize_prediction_names(conn)
         summary["trends_sources_cleaned"] = self._clean_trends_sources(conn)
-        summary["invalid_predictions_removed"] = self._remove_invalid_tech_predictions(conn)
+        summary["predictions_rejected"] = self._reject_unapproved_predictions(conn)
 
         conn.close()
         logger.info("Cleanup complete: %s", summary)
@@ -99,16 +99,18 @@ class DataCleaner:
         logger.info("Cleaned sources in %d trends", count)
         return count
 
-    def _remove_invalid_tech_predictions(self, conn: psycopg.Connection[Any]) -> int:
-        from src.categorization.stopwords import is_valid_tech_name
+    def _reject_unapproved_predictions(self, conn: psycopg.Connection[Any]) -> int:
+        """Mark active predictions without an approved alias as rejected. Never deletes."""
+        from src.catalog_sql import approved_name
 
-        rows = conn.execute("SELECT id, name FROM predictions").fetchall()
-        to_delete = [r["id"] for r in rows if not is_valid_tech_name(r["name"])]
-        if to_delete:
-            conn.execute("DELETE FROM predictions WHERE id = ANY(%s)", (to_delete,))
-            conn.commit()
-        logger.info("Removed %d invalid tech predictions", len(to_delete))
-        return len(to_delete)
+        result = conn.execute(
+            "UPDATE predictions p SET status = 'rejected' "
+            f"WHERE p.status = 'active' AND NOT {approved_name('p.name')}"
+        )
+        count = result.rowcount or 0
+        conn.commit()
+        logger.info("Rejected %d unapproved predictions", count)
+        return count
 
 
 if __name__ == "__main__":

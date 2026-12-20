@@ -102,3 +102,19 @@ def test_migration_015_removes_existing_same_day_duplicates(empty_db_url: str) -
             "SELECT name, collected_at::date::text FROM mentions ORDER BY collected_at, name"
         ).fetchall()
     assert kept == [("Rust", "2024-01-01"), ("Zig", "2024-01-01"), ("Rust", "2024-01-02")]
+
+
+def test_cleanup_rejects_unapproved_predictions_without_deleting(db_url: str) -> None:
+    with psycopg.connect(db_url) as c:
+        for name in ("Rust", "house"):
+            c.execute(
+                "INSERT INTO predictions (name, confidence, predicted_at) "
+                "VALUES (%s, 0.4, '2024-01-01')",
+                (name,),
+            )
+        c.commit()
+    summary = DataCleaner(db_url).run()
+    assert summary["predictions_rejected"] == 1
+    with psycopg.connect(db_url) as c:
+        rows = dict(c.execute("SELECT name, status FROM predictions").fetchall())
+    assert rows == {"Rust": "active", "house": "rejected"}
