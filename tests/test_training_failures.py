@@ -33,8 +33,8 @@ def test_steps_order_labels_before_training() -> None:
     names = [n for n, _ in train._steps()]
     assert names[0] == "label_predictions"
     assert names.index("category") < names.index("category_suggestions")
-    assert names.index("is_tech") < names.index("score_candidates")
-    assert {"trend", "ner"} <= set(names)
+    assert {"trend", "ner", "is_tech"} <= set(names)
+    assert "score_candidates" not in names, "candidate statuses change only through review"
 
 
 def test_train_exits_nonzero_on_failure() -> None:

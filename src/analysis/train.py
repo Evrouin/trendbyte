@@ -1,5 +1,8 @@
 """Weekly training job: label past predictions, then train and register every model.
 
+Candidate tech names are scored by `train_is_tech` but never auto-approved or
+auto-rejected here; review them with `python -m src.ml.review list`.
+
 Each step runs even if an earlier one fails. Any failure makes the process exit
 non-zero so the scheduled job shows red. Models are stored in `model_registry`
 and promoted only when they beat the active version and the baselines.
@@ -23,7 +26,7 @@ Step = tuple[str, Callable[[str], Any]]
 
 def _steps() -> list[Step]:
     from src.ml.category_model import suggest_categories, train_category
-    from src.ml.is_tech import score_candidates, train_is_tech
+    from src.ml.is_tech import train_is_tech
     from src.ml.ner_model import train_ner
     from src.ml.trend_model import label_predictions, train_trend
 
@@ -34,7 +37,6 @@ def _steps() -> list[Step]:
         ("category_suggestions", suggest_categories),
         ("ner", train_ner),
         ("is_tech", train_is_tech),
-        ("score_candidates", score_candidates),
     ]
 
 
