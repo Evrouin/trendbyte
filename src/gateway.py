@@ -50,14 +50,22 @@ class DatabaseGateway:
         logger.info("Saved %d of %d mentions", len(ids), len(mentions))
         return ids
 
-    def save_trends(self, trends: list[Trend]) -> None:
-        """Insert calculated trends."""
+    def save_trends(self, trends: list[Trend], score_version: int = 1) -> None:
+        """Insert calculated trends tagged with the formula version that produced them."""
         with self._connect() as conn:
             for t in trends:
                 conn.execute(
-                    "INSERT INTO trends (name, mentions, growth_pct, score, sources, top_url) "
-                    "VALUES (%s, %s, %s, %s, %s, %s)",
-                    (t.name, t.mentions, t.growth_pct, t.score, t.sources, t.top_url),
+                    "INSERT INTO trends (name, mentions, growth_pct, score, sources, top_url, "
+                    "score_version) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        t.name,
+                        t.mentions,
+                        t.growth_pct,
+                        t.score,
+                        t.sources,
+                        t.top_url,
+                        score_version,
+                    ),
                 )
             conn.commit()
         logger.info("Saved %d trends", len(trends))

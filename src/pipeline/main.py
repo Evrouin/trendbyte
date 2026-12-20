@@ -22,9 +22,10 @@ from src.infra.circuit_breaker import CircuitBreaker
 from src.infra.config import Config
 from src.infra.logger import Logger
 from src.infra.migrate import migrate
-from src.models import Mention
+from src.models import Mention, Trend
 from src.rendering import ImageRenderer
 from src.report import generate_report
+from src.score_version import CURRENT_SCORE_VERSION
 
 Logger.setup()
 logger = Logger.get(__name__)
@@ -63,14 +64,21 @@ def collect_all(
     return mentions
 
 
-def _score_and_save(
-    mentions: list[Mention], scorer: TrendScorer, db: DatabaseGateway | None, dry_run: bool
-) -> list:
-    trends = scorer.score(mentions)
-    if not dry_run and db is not None:
-        recent = db.get_recent_posts(days=3)
-        trends = [t for t in trends if t.name not in recent]
-    return trends
+def _emergence_trends(db: DatabaseGateway) -> list[Trend]:
+    """Score today with the emergence formula and store it (replacing any earlier run today).
+
+    Everything is saved; only the posting candidates are filtered by recent posts.
+    """
+    from src.analysis.emergence import delete_day, score_day
+
+    today = datetime.now(UTC).date()
+    with db.connection() as conn:
+        trends = score_day(conn, today)
+        delete_day(conn, today)
+        conn.commit()
+    db.save_trends(trends, score_version=CURRENT_SCORE_VERSION)
+    recent = set(db.get_recent_posts(days=3))
+    return [t for t in trends if t.name not in recent]
 
 
 def _dry_run_output(trends: list, renderer: ImageRenderer) -> None:
@@ -140,7 +148,6 @@ def run(dry_run: bool = False) -> None:
         MastodonCollector(),
     ]
 
-    scorer = TrendScorer()
     renderer = ImageRenderer()
 
     logger.info("Starting TrendByte pipeline (dry_run=%s)", dry_run)
@@ -154,7 +161,9 @@ def run(dry_run: bool = False) -> None:
         _register_new_techs(mentions, config.database_url)
         _link_and_build_stats(db, new_ids)
 
-    trends = _score_and_save(mentions, scorer, db if not dry_run else None, dry_run)
+    # Dry run has no database (so no tech_daily_stats): rank the raw mentions with the legacy
+    # size-based scorer, for display only. Nothing is saved.
+    trends = TrendScorer().score(mentions) if dry_run else _emergence_trends(db)
 
     if not trends:
         logger.warning("No new trends to post")
@@ -165,8 +174,6 @@ def run(dry_run: bool = False) -> None:
     if dry_run:
         _dry_run_output(trends, renderer)
         return
-
-    db.save_trends(trends[:10])
 
     from src.analysis.lifecycle import predict_lifecycle
 
