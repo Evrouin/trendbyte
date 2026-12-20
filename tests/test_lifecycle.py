@@ -89,3 +89,19 @@ def test_predict_lifecycle_unknown_or_no_data(db_url: str, monkeypatch: pytest.M
         "momentum": 0.0,
     }
     assert predict_lifecycle("Python")["phase"] == "stable"
+
+
+def test_predict_lifecycle_uses_shared_pool(db_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.infra.db_pool import close_sync_pools
+
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    _seed_weekly(db_url, "Python", [100, 150, 225, 340, 510])
+
+    def no_direct_connect(*args: object, **kwargs: object) -> None:
+        raise AssertionError("lifecycle must borrow from the shared pool")
+
+    monkeypatch.setattr(psycopg, "connect", no_direct_connect)
+    try:
+        assert predict_lifecycle("Python")["phase"] == "rising"
+    finally:
+        close_sync_pools()

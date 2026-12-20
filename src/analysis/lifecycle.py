@@ -11,10 +11,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import numpy as np
-import psycopg
 from psycopg.rows import tuple_row
 
-from src.infra.config import Config
+from src.infra.db_pool import sync_connection
 
 MAX_WEEKS = 8
 MOMENTUM_WEEKS = 4
@@ -36,9 +35,8 @@ def _weekly_counts(name: str) -> list[float]:
     Weeks before the stats table starts are omitted; weeks without mentions count as 0.
     Returns [] when the name is not an approved alias.
     """
-    config = Config.from_env()
     today = datetime.now(UTC).date()
-    with psycopg.connect(config.database_url, row_factory=tuple_row) as conn:
+    with sync_connection() as pooled, pooled.cursor(row_factory=tuple_row) as conn:
         row = conn.execute(
             "SELECT tech_id FROM tech_aliases WHERE alias = LOWER(%s) AND status = 'approved' "
             "LIMIT 1",
