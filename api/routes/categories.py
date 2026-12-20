@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from psycopg import AsyncConnection
 
 from api.database import get_db
+from src.catalog_sql import approved_name
 
 router = APIRouter(tags=["categories"])
 
@@ -39,7 +40,8 @@ async def get_categories(
                 "WHERE LOWER(t.name) IN ("
                 "  SELECT ck.keyword FROM category_keywords ck "
                 "  JOIN categories c ON c.id = ck.category_id WHERE c.name = %s"
-                ") AND t.calculated_at > NOW() - INTERVAL '7 days' "
+                ") AND " + approved_name("t.name") + " "
+                "AND t.calculated_at > NOW() - INTERVAL '7 days' "
                 "ORDER BY t.score DESC LIMIT 3",
                 (cat["name"],),
             )

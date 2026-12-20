@@ -7,6 +7,7 @@ from psycopg import AsyncConnection
 
 from api.cache import cached
 from api.database import get_db
+from src.catalog_sql import approved_name
 from src.repository import Trends
 
 router = APIRouter(tags=["trends"])
@@ -46,6 +47,7 @@ async def get_trends(
         "AVG(growth_pct) as growth_pct, array_agg(DISTINCT unnest_sources) as sources "
         "FROM trends, unnest(sources) as unnest_sources "
         "WHERE calculated_at > NOW() - make_interval(days => %s) "
+        "AND " + approved_name("name") + " "
     )
     params: list[Any] = [days]
 
@@ -96,7 +98,8 @@ async def get_trends_by_category(
                 "FROM trends t "
                 "WHERE LOWER(t.name) IN ("
                 "  SELECT ck.keyword FROM category_keywords ck WHERE ck.category_id = %s"
-                ") AND t.calculated_at > NOW() - make_interval(days => %s) "
+                ") AND " + approved_name("t.name") + " "
+                "AND t.calculated_at > NOW() - make_interval(days => %s) "
                 "GROUP BY t.name ORDER BY score DESC LIMIT %s",
                 (cat["id"], days, limit),
             )
@@ -109,7 +112,8 @@ async def get_trends_by_category(
                     "FROM trends t "
                     "WHERE LOWER(t.name) IN ("
                     "  SELECT ck.keyword FROM category_keywords ck WHERE ck.category_id = %s"
-                    ") GROUP BY t.name ORDER BY score DESC LIMIT 1",
+                    ") AND " + approved_name("t.name") + " "
+                    "GROUP BY t.name ORDER BY score DESC LIMIT 1",
                     (cat["id"],),
                 )
             ).fetchall()
@@ -156,7 +160,7 @@ async def get_trend_detail(
             "SELECT t2.name, AVG(t2.score) as score "
             "FROM trends t1 "
             "JOIN trends t2 ON t2.calculated_at = t1.calculated_at AND t2.name != t1.name "
-            "JOIN tech_aliases ta ON ta.alias = LOWER(t2.name) "
+            "JOIN tech_aliases ta ON ta.alias = LOWER(t2.name) AND ta.status = 'approved' "
             "WHERE LOWER(t1.name) = LOWER(%s) "
             "GROUP BY t2.name ORDER BY score DESC LIMIT 5",
             (resolved_name,),

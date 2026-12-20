@@ -19,7 +19,7 @@ class Mentions:
         query = (
             "SELECT m.source, m.name, m.url, m.description, m.stars, m.collected_at "
             "FROM mentions m "
-            "JOIN tech_aliases ta ON ta.alias = LOWER(m.name) "
+            "JOIN tech_aliases ta ON ta.alias = LOWER(m.name) AND ta.status = 'approved' "
             "WHERE m.url != '' AND m.description != '' "
         )
         params: list[Any] = []

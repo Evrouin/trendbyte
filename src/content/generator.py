@@ -10,6 +10,7 @@ from psycopg.rows import dict_row
 
 from src.analysis.lifecycle import predict_lifecycle
 from src.analysis.sentiment import analyze_sentiment, average_sentiment
+from src.catalog_sql import approved_name
 from src.models import Mention
 
 
@@ -28,7 +29,8 @@ class ContentGenerator:
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT name, score, mentions, sources "
-                "FROM trends WHERE calculated_at >= %s ORDER BY score DESC LIMIT 1",
+                "FROM trends WHERE calculated_at >= %s AND " + approved_name("name") + " "
+                "ORDER BY score DESC LIMIT 1",
                 (since,),
             ).fetchone()
 
@@ -77,27 +79,29 @@ class ContentGenerator:
         with self._connect() as conn:
             most_discussed = conn.execute(
                 "SELECT name, SUM(mentions) as total_mentions "
-                "FROM trends WHERE calculated_at >= %s GROUP BY name ORDER BY total_mentions DESC LIMIT 1",
+                "FROM trends WHERE calculated_at >= %s AND " + approved_name("name") + " "
+                "GROUP BY name ORDER BY total_mentions DESC LIMIT 1",
                 (since,),
             ).fetchone()
 
             rising_tool = conn.execute(
                 "SELECT name, growth_pct FROM trends WHERE calculated_at >= %s "
                 "AND growth_pct > 0 AND growth_pct < 500 "
-                "AND mentions >= 3 AND mentions <= 50 "
+                "AND mentions >= 3 AND mentions <= 50 AND " + approved_name("name") + " "
                 "ORDER BY growth_pct DESC LIMIT 1",
                 (since,),
             ).fetchone()
 
             faded = conn.execute(
                 "SELECT name, growth_pct FROM trends WHERE calculated_at >= %s "
-                "AND growth_pct < 50 AND mentions <= 5 "
+                "AND growth_pct < 50 AND mentions <= 5 AND " + approved_name("name") + " "
                 "ORDER BY growth_pct ASC LIMIT 1",
                 (since,),
             ).fetchone()
 
             mention_rows = conn.execute(
-                "SELECT name, description FROM mentions WHERE collected_at >= %s",
+                "SELECT name, description FROM mentions WHERE collected_at >= %s "
+                "AND " + approved_name("name"),
                 (since,),
             ).fetchall()
 
@@ -214,19 +218,21 @@ class ContentGenerator:
                 "SELECT name, AVG(score) as avg_score, SUM(mentions) as total_mentions, "
                 "MAX(growth_pct) as max_growth, array_agg(DISTINCT unnest_sources) as sources_list "
                 "FROM trends, LATERAL unnest(sources) AS unnest_sources "
-                "WHERE calculated_at >= %s GROUP BY name",
+                "WHERE calculated_at >= %s AND " + approved_name("name") + " GROUP BY name",
                 (since_30,),
             ).fetchall()
 
             previous = conn.execute(
                 "SELECT name, AVG(score) as avg_score "
-                "FROM trends WHERE calculated_at >= %s AND calculated_at < %s GROUP BY name",
+                "FROM trends WHERE calculated_at >= %s AND calculated_at < %s "
+                "AND " + approved_name("name") + " GROUP BY name",
                 (since_60, since_30),
             ).fetchall()
 
             weekly_presence = conn.execute(
                 "SELECT name, COUNT(DISTINCT date_trunc('week', calculated_at)) as weeks "
-                "FROM trends WHERE calculated_at >= %s GROUP BY name",
+                "FROM trends WHERE calculated_at >= %s AND " + approved_name("name") + " "
+                "GROUP BY name",
                 (since_30,),
             ).fetchall()
 

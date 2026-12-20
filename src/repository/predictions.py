@@ -4,6 +4,8 @@ from typing import Any
 
 from psycopg import AsyncConnection
 
+from src.catalog_sql import approved_name
+
 
 class Predictions:
     def __init__(self, conn: AsyncConnection[dict[str, Any]]) -> None:
@@ -14,7 +16,7 @@ class Predictions:
             await self._conn.execute(
                 "SELECT p.name, p.confidence, p.signals, p.url, p.predicted_at "
                 "FROM predictions p "
-                "JOIN tech_aliases ta ON ta.alias = LOWER(p.name) "
+                "WHERE p.status = 'active' AND " + approved_name("p.name") + " "
                 "ORDER BY p.predicted_at DESC, p.confidence DESC LIMIT %s",
                 (limit,),
             )

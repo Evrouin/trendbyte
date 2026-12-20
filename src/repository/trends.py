@@ -15,7 +15,7 @@ class Trends:
                 "SELECT t.name, SUM(t.mentions) as mentions, AVG(t.score) as score, "
                 "AVG(t.growth_pct) as growth_pct, array_agg(DISTINCT unnest_sources) as sources "
                 "FROM trends t "
-                "JOIN tech_aliases ta ON ta.alias = LOWER(t.name), "
+                "JOIN tech_aliases ta ON ta.alias = LOWER(t.name) AND ta.status = 'approved', "
                 "unnest(t.sources) as unnest_sources "
                 "WHERE t.calculated_at > NOW() - make_interval(days => %s) "
                 "GROUP BY t.name ORDER BY score DESC LIMIT %s",
@@ -66,7 +66,7 @@ class Trends:
         rows = await (
             await self._conn.execute(
                 "SELECT DISTINCT t.name FROM trends t "
-                "JOIN tech_aliases ta ON ta.alias = LOWER(t.name) "
+                "JOIN tech_aliases ta ON ta.alias = LOWER(t.name) AND ta.status = 'approved' "
                 "ORDER BY t.name"
             )
         ).fetchall()
