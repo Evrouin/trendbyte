@@ -148,13 +148,16 @@ class DatabaseGateway:
             for star in rising_stars:
                 name = to_display_name(star.name)
                 conn.execute(
-                    "INSERT INTO predictions (name, confidence, signals, url) "
-                    "SELECT %s, %s, %s, %s "
+                    "INSERT INTO predictions (name, confidence, signals, url, model_version, tech_id) "
+                    "SELECT %s, %s, %s, %s, 'rule:rising_stars', "
+                    "(SELECT tech_id FROM tech_aliases "
+                    " WHERE alias = LOWER(%s) AND status = 'approved' LIMIT 1) "
                     "WHERE NOT EXISTS ("
                     "  SELECT 1 FROM predictions WHERE name = %s "
+                    "  AND model_version = 'rule:rising_stars' "
                     "  AND predicted_at > NOW() - INTERVAL '1 day'"
                     ")",
-                    (name, star.confidence, star.signals, star.url, name),
+                    (name, star.confidence, star.signals, star.url, name, name),
                 )
             conn.commit()
         logger.info("Saved predictions (deduped)", extra={"count": len(rising_stars)})
