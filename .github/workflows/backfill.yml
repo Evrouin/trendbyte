@@ -1,0 +1,43 @@
+name: TrendByte Feature Backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "First day to rebuild daily stats (YYYY-MM-DD)"
+        required: true
+        default: "2026-05-01"
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          pip install -e .
+          pip install -r requirements.txt
+
+      - name: Apply migrations
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: python -m src.infra.migrate
+
+      - name: Link all mentions to techs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: python -m src.features.linking --all
+
+      - name: Rebuild daily stats
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
+          START: ${{ inputs.start }}
+        run: python -m src.features.daily_stats --backfill "$START"
