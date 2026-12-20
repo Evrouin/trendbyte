@@ -142,11 +142,13 @@ def link_mentions(
                 "UPDATE mentions SET kind = %s WHERE id = %s AND kind <> %s",
                 [(k, m, k) for k, m in kinds],
             )
-            for link in links:
+            if links:
+                mids, tids, confs, versions = (list(col) for col in zip(*links, strict=True))
                 cur.execute(
                     "INSERT INTO mention_tech (mention_id, tech_id, confidence, extractor_version) "
-                    "VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
-                    link,
+                    "SELECT * FROM unnest(%s::int[], %s::int[], %s::real[], %s::text[]) "
+                    "ON CONFLICT DO NOTHING",
+                    (mids, tids, confs, versions),
                 )
                 new_links += max(cur.rowcount, 0)
     logger.info("Linked %d mentions (%d new links)", len(mention_ids), new_links)

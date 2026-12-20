@@ -73,6 +73,7 @@ def build_day(conn: psycopg.Connection[Any], day: date) -> int:
         first_seen: dict[int, date] = dict(cur.fetchall())
 
         cur.execute("DELETE FROM tech_daily_stats WHERE day = %s", (day,))
+        params: list[tuple[Any, ...]] = []
         for tech_id, rows in groups.items():
             per_source: dict[str, int] = defaultdict(int)
             pcts: list[float] = []
@@ -88,10 +89,7 @@ def build_day(conn: psycopg.Connection[Any], day: date) -> int:
                 s = analyze_sentiment(Mention(source, name, "", description or ""))
                 if s != 0.0:
                     sentiments.append(s)
-            cur.execute(
-                "INSERT INTO tech_daily_stats (tech_id, day, mentions, discussion_mentions, "
-                "sources, per_source, score_pct_mean, score_pct_max, max_stars, "
-                "sentiment_mean, first_seen) VALUES (%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s)",
+            params.append(
                 (
                     tech_id,
                     day,
@@ -104,8 +102,14 @@ def build_day(conn: psycopg.Connection[Any], day: date) -> int:
                     max(stars) if stars else None,
                     sum(sentiments) / len(sentiments) if sentiments else None,
                     first_seen[tech_id],
-                ),
+                )
             )
+        cur.executemany(
+            "INSERT INTO tech_daily_stats (tech_id, day, mentions, discussion_mentions, "
+            "sources, per_source, score_pct_mean, score_pct_max, max_stars, "
+            "sentiment_mean, first_seen) VALUES (%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s)",
+            params,
+        )
     return len(groups)
 
 
