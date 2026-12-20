@@ -10,6 +10,8 @@ logger = Logger.get(__name__)
 
 
 class Categorizer:
+    """Looks names up in approved category keywords only; unknown names are 'other'."""
+
     def __init__(self, db_conn: Any = None) -> None:
         self._conn = db_conn
         self._cache: dict[str, set[str]] | None = None
@@ -18,26 +20,14 @@ class Categorizer:
         categories = self._get_categories()
         normalized = name.lower().strip()
         matches = [cat for cat, keywords in categories.items() if normalized in keywords]
-        if matches:
-            return matches
-        try:
-            from src.analysis.classifier import predict_proba
-
-            proba = predict_proba(normalized)
-            if proba:
-                best = max(proba, key=proba.get)
-                if proba[best] > 0.4:
-                    return [best]
-        except Exception:
-            pass
-        return ["other"]
+        return matches or ["other"]
 
     def add_keyword(self, category: str, keyword: str) -> None:
         if not self._conn:
             return
         self._conn.execute(
-            "INSERT INTO category_keywords (category_id, keyword) "
-            "SELECT id, %s FROM categories WHERE name = %s "
+            "INSERT INTO category_keywords (category_id, keyword, status) "
+            "SELECT id, %s, 'legacy' FROM categories WHERE name = %s "
             "ON CONFLICT DO NOTHING",
             (keyword.lower(), category.lower()),
         )
@@ -68,7 +58,7 @@ class Categorizer:
         rows = self._conn.execute(
             "SELECT c.name as category, ck.keyword "
             "FROM categories c "
-            "LEFT JOIN category_keywords ck ON c.id = ck.category_id"
+            "LEFT JOIN category_keywords ck ON c.id = ck.category_id AND ck.status = 'approved'"
         ).fetchall()
 
         result: dict[str, set[str]] = {}

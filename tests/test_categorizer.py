@@ -5,18 +5,50 @@ from src.categorization.categorizer import Categorizer
 from src.models import Mention
 
 
+class _FakeConn:
+    """Returns joined category/keyword rows, like the real query for approved keywords."""
+
+    def __init__(self) -> None:
+        self.queries: list[str] = []
+
+    def execute(self, sql: str, params: tuple = ()) -> "_FakeConn":
+        self.queries.append(sql)
+        return self
+
+    def commit(self) -> None:
+        pass
+
+    def fetchall(self) -> list[dict[str, str | None]]:
+        return [
+            {"category": "ai", "keyword": "pytorch"},
+            {"category": "web", "keyword": "react"},
+            {"category": "devops", "keyword": "docker"},
+            {"category": "security", "keyword": None},
+        ]
+
+
 def test_categorize_known_tech() -> None:
-    cat = Categorizer()
-    assert "ai" in cat.categorize("pytorch")
-    assert "web" in cat.categorize("react")
-    assert "devops" in cat.categorize("docker")
+    cat = Categorizer(_FakeConn())
+    assert cat.categorize("pytorch") == ["ai"]
+    assert cat.categorize(" React ") == ["web"]
+    assert cat.categorize("docker") == ["devops"]
 
 
-def test_categorize_unknown() -> None:
-    cat = Categorizer()
-    result = cat.categorize("somenewthing")
-    assert isinstance(result, list)
-    assert len(result) >= 1
+def test_categorize_unknown_is_other() -> None:
+    assert Categorizer(_FakeConn()).categorize("somenewthing") == ["other"]
+    assert Categorizer().categorize("pytorch") == ["other"]
+
+
+def test_categorizer_reads_only_approved_keywords() -> None:
+    conn = _FakeConn()
+    Categorizer(conn).categorize("react")
+    assert "ck.status = 'approved'" in conn.queries[0]
+
+
+def test_add_keyword_is_not_approved() -> None:
+    conn = _FakeConn()
+    Categorizer(conn).add_keyword("ai", "Foo")
+    assert "'legacy'" in conn.queries[0]
 
 
 def test_rising_star_new_multi_source() -> None:

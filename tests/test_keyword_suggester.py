@@ -38,6 +38,7 @@ def test_ignores_infrequent() -> None:
 
 def test_ignores_already_categorized() -> None:
     cat = Categorizer()
+    cat._cache = {"web": {"react"}}
     suggester = KeywordSuggester(cat, min_occurrences=1)
 
     mentions = [
