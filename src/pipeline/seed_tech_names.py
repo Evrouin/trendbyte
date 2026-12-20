@@ -29,7 +29,9 @@ def _upsert_tech(conn: psycopg.Connection, canonical_name: str) -> int:
         "RETURNING id",
         (canonical_name,),
     ).fetchone()
-    return row[0]  # type: ignore[index]
+    if row is None:
+        raise RuntimeError(f"Upsert returned no id for {canonical_name!r}")
+    return int(row[0])
 
 
 def _add_alias(conn: psycopg.Connection, tech_id: int, alias: str, source: str) -> None:
@@ -68,12 +70,12 @@ def _seed_stackshare(conn: psycopg.Connection) -> None:
         if not name:
             continue
         if name.lower() in existing_canonical:
-            row = conn.execute(
+            found = conn.execute(
                 "SELECT id FROM tech_names WHERE LOWER(canonical_name) = %s",
                 (name.lower(),),
             ).fetchone()
-            if row:
-                _add_alias(conn, row[0], name.lower(), "stackshare")
+            if found:
+                _add_alias(conn, int(found[0]), name.lower(), "stackshare")
         else:
             tech_id = _upsert_tech(conn, name)
             _add_alias(conn, tech_id, name.lower(), "stackshare")
