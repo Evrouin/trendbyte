@@ -55,7 +55,8 @@ async def get_trends(
         query += (
             "AND LOWER(name) IN ("
             "SELECT ck.keyword FROM category_keywords ck "
-            "JOIN categories c ON c.id = ck.category_id WHERE c.name = %s) "
+            "JOIN categories c ON c.id = ck.category_id "
+            "WHERE c.name = %s AND ck.status = 'approved') "
         )
         params.append(category)
 
@@ -70,7 +71,7 @@ async def get_trends(
             await conn.execute(
                 "SELECT c.name FROM categories c "
                 "JOIN category_keywords ck ON c.id = ck.category_id "
-                "WHERE ck.keyword = LOWER(%s) LIMIT 1",
+                "WHERE ck.keyword = LOWER(%s) AND ck.status = 'approved' LIMIT 1",
                 (r["name"],),
             )
         ).fetchone()
@@ -97,7 +98,8 @@ async def get_trends_by_category(
                 "SELECT t.name, SUM(t.mentions) as mentions, AVG(t.score) as score "
                 "FROM trends t "
                 "WHERE LOWER(t.name) IN ("
-                "  SELECT ck.keyword FROM category_keywords ck WHERE ck.category_id = %s"
+                "  SELECT ck.keyword FROM category_keywords ck "
+                "  WHERE ck.category_id = %s AND ck.status = 'approved'"
                 ") AND " + approved_name("t.name") + " "
                 "AND t.calculated_at > NOW() - make_interval(days => %s) "
                 "GROUP BY t.name ORDER BY score DESC LIMIT %s",
@@ -111,7 +113,8 @@ async def get_trends_by_category(
                     "SELECT t.name, SUM(t.mentions) as mentions, AVG(t.score) as score "
                     "FROM trends t "
                     "WHERE LOWER(t.name) IN ("
-                    "  SELECT ck.keyword FROM category_keywords ck WHERE ck.category_id = %s"
+                    "  SELECT ck.keyword FROM category_keywords ck "
+                    "  WHERE ck.category_id = %s AND ck.status = 'approved'"
                     ") AND " + approved_name("t.name") + " "
                     "GROUP BY t.name ORDER BY score DESC LIMIT 1",
                     (cat["id"],),

@@ -27,7 +27,8 @@ async def get_categories(
     cats = await (
         await conn.execute(
             "SELECT c.name, COUNT(ck.id) as keyword_count "
-            "FROM categories c LEFT JOIN category_keywords ck ON c.id = ck.category_id "
+            "FROM categories c LEFT JOIN category_keywords ck "
+            "ON c.id = ck.category_id AND ck.status = 'approved' "
             "GROUP BY c.name ORDER BY c.name"
         )
     ).fetchall()
@@ -39,7 +40,8 @@ async def get_categories(
                 "SELECT t.name, t.score FROM trends t "
                 "WHERE LOWER(t.name) IN ("
                 "  SELECT ck.keyword FROM category_keywords ck "
-                "  JOIN categories c ON c.id = ck.category_id WHERE c.name = %s"
+                "  JOIN categories c ON c.id = ck.category_id "
+                "  WHERE c.name = %s AND ck.status = 'approved'"
                 ") AND " + approved_name("t.name") + " "
                 "AND t.calculated_at > NOW() - INTERVAL '7 days' "
                 "ORDER BY t.score DESC LIMIT 3",
