@@ -17,8 +17,8 @@ def _seed(url: str) -> None:
     with psycopg.connect(url) as c:
         for name in ("Python", "house"):
             c.execute(
-                "INSERT INTO trends (name, mentions, growth_pct, score, sources, calculated_at) "
-                "VALUES (%s, 5, 10, 100, ARRAY['hackernews'], NOW())",
+                "INSERT INTO trends (name, mentions, growth_pct, score, sources, calculated_at, "
+                "score_version) VALUES (%s, 5, 10, 100, ARRAY['hackernews'], NOW(), 2)",
                 (name,),
             )
             c.execute(
@@ -27,6 +27,11 @@ def _seed(url: str) -> None:
             )
         c.execute(
             "INSERT INTO predictions (name, confidence, status) VALUES ('Rust', 0.5, 'rejected')"
+        )
+        # an approved name that only has legacy (v1) trend rows must not be counted
+        c.execute(
+            "INSERT INTO trends (name, mentions, growth_pct, score, sources, calculated_at, "
+            "score_version) VALUES ('Go', 5, 10, 100000, ARRAY['hackernews'], NOW(), 1)"
         )
         c.commit()
 
@@ -53,3 +58,11 @@ def test_get_labeled_only_active_approved(db_url: str) -> None:
     _seed(db_url)
     rows = asyncio.run(_labeled(db_url))
     assert [r["name"] for r in rows] == ["Python"]
+
+
+def test_weekly_trends_use_current_score_version_only(db_url: str) -> None:
+    from src.gateway import DatabaseGateway
+
+    _seed(db_url)
+    names = [r["name"] for r in DatabaseGateway(db_url).get_weekly_trends(limit=10)]
+    assert names == ["Python"]

@@ -9,6 +9,7 @@ from api.cache import cached
 from api.database import get_db
 from src.catalog_sql import approved_name
 from src.repository import Mentions
+from src.score_version import CURRENT_SCORE_VERSION
 
 router = APIRouter(tags=["stats"])
 
@@ -28,7 +29,9 @@ async def get_stats(
     mentions = await (await conn.execute("SELECT COUNT(*) as total FROM mentions")).fetchone()
     trends = await (
         await conn.execute(
-            "SELECT COUNT(DISTINCT name) as total FROM trends WHERE " + approved_name("name")
+            "SELECT COUNT(DISTINCT name) as total FROM trends WHERE score_version = %s AND "
+            + approved_name("name"),
+            (CURRENT_SCORE_VERSION,),
         )
     ).fetchone()
     predictions = await (

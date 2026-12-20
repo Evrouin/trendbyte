@@ -103,14 +103,15 @@ class DatabaseGateway:
     def get_weekly_trends(self, limit: int = 5) -> list[dict[str, Any]]:
         """Get top trends from the past 7 days aggregated by mentions."""
         from src.catalog_sql import approved_name
+        from src.score_version import CURRENT_SCORE_VERSION
 
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT name, SUM(mentions) as mentions, AVG(score) as score "
                 "FROM trends WHERE calculated_at > NOW() - INTERVAL '7 days' "
-                "AND " + approved_name("name") + " "
+                "AND score_version = %s AND " + approved_name("name") + " "
                 "GROUP BY name ORDER BY mentions DESC LIMIT %s",
-                (limit,),
+                (CURRENT_SCORE_VERSION, limit),
             ).fetchall()
         return [dict(row) for row in rows]
 
