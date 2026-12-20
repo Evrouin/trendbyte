@@ -47,15 +47,16 @@ class DataCleaner:
         return count
 
     def _merge_duplicate_mentions(self, conn: psycopg.Connection[Any]) -> int:
-        """Remove same-day repeats of (source, url), keeping the earliest row.
+        """Remove same-day repeats of (source, url, name), keeping the earliest row.
 
-        Rows on different days are history and are never touched.
+        Rows on different days are history and are never touched. A post that
+        mentions several techs keeps one row per tech.
         """
         result = conn.execute(
             "DELETE FROM mentions WHERE id IN ("
             "  SELECT id FROM ("
             "    SELECT id, ROW_NUMBER() OVER ("
-            "      PARTITION BY source, url, (collected_at AT TIME ZONE 'UTC')::date "
+            "      PARTITION BY source, url, LOWER(name), (collected_at AT TIME ZONE 'UTC')::date "
             "      ORDER BY collected_at, id"
             "    ) AS rn FROM mentions"
             "  ) t WHERE rn > 1"
