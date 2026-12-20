@@ -8,13 +8,18 @@ from typing import Any
 _cache: dict[str, tuple[float, Any]] = {}
 TTL = 60
 CONTENT_TTL = 300
+_PLAIN = (str, int, float, bool, type(None))
+
+
+def _key_args(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Only request values (path/query params) form the key, never connections or repos."""
+    return {k: v for k, v in sorted(kwargs.items()) if isinstance(v, _PLAIN)}
 
 
 def cached(fn: Callable[..., Any]) -> Callable[..., Any]:
     @functools.wraps(fn)
     async def wrapper(*args: Any, **kwargs: Any) -> Any:
-        filtered_kwargs = {k: v for k, v in kwargs.items() if not hasattr(v, "execute")}
-        key = f"{fn.__module__}.{fn.__qualname__}:{filtered_kwargs}"
+        key = f"{fn.__module__}.{fn.__qualname__}:{_key_args(kwargs)}"
         now = time.time()
         if key in _cache and now - _cache[key][0] < TTL:
             return _cache[key][1]
