@@ -56,3 +56,18 @@ def test_by_category_and_categories_ignore_legacy(db_url: str) -> None:
     by_name = {c["name"]: c for c in cats["categories"]}
     assert [t["name"] for t in by_name["gaming"]["top_trends"]] == ["Unity"]
     assert by_name["languages"]["top_trends"] == []
+
+
+def test_categories_top_trends_are_distinct(db_url: str) -> None:
+    with psycopg.connect(db_url) as c:
+        for score, age in ((70, 0), (60, 1), (50, 2)):
+            c.execute(
+                "INSERT INTO trends (name, mentions, growth_pct, score, sources, calculated_at, "
+                "score_version) VALUES ('Unity', 5, 10, %s, ARRAY['hackernews'], "
+                "NOW() - make_interval(days => %s), 2)",
+                (score, age),
+            )
+        c.commit()
+    cats = asyncio.run(_call(db_url, get_categories))
+    gaming = next(c for c in cats["categories"] if c["name"] == "gaming")
+    assert gaming["top_trends"] == [{"name": "Unity", "score": 70}]

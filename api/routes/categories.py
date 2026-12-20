@@ -38,7 +38,7 @@ async def get_categories(
     for cat in cats:
         top = await (
             await conn.execute(
-                "SELECT t.name, t.score FROM trends t "
+                "SELECT t.name, MAX(t.score) AS score FROM trends t "
                 "WHERE LOWER(t.name) IN ("
                 "  SELECT ck.keyword FROM category_keywords ck "
                 "  JOIN categories c ON c.id = ck.category_id "
@@ -46,7 +46,7 @@ async def get_categories(
                 ") AND " + approved_name("t.name") + " "
                 "AND t.score_version = %s "
                 "AND t.calculated_at > NOW() - INTERVAL '7 days' "
-                "ORDER BY t.score DESC LIMIT 3",
+                "GROUP BY t.name ORDER BY score DESC LIMIT 3",
                 (cat["name"], CURRENT_SCORE_VERSION),
             )
         ).fetchall()
