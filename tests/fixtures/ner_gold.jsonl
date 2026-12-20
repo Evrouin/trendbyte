@@ -1,0 +1,180 @@
+{"text": "Show HN: I rewrote my static site generator in Rust and builds went from 40s to 2s", "entities": [[47, 51, "TECH"]], "source": "hackernews"}
+{"text": "Ask HN: Is PostgreSQL enough for a queue, or do I need Kafka?", "entities": [[11, 21, "TECH"], [55, 60, "TECH"]], "source": "hackernews"}
+{"text": "SQLite is not a toy database", "entities": [[0, 6, "TECH"]], "source": "hackernews"}
+{"text": "Why we moved from Kubernetes back to a single VM", "entities": [[18, 28, "TECH"]], "source": "hackernews"}
+{"text": "Zig 0.14 released with incremental compilation", "entities": [[0, 3, "TECH"]], "source": "hackernews"}
+{"text": "Show HN: A Redis-compatible server written in Go", "entities": [[11, 16, "TECH"], [46, 48, "TECH"]], "source": "hackernews"}
+{"text": "The House passes a bill on data privacy", "entities": [], "source": "hackernews"}
+{"text": "Ask HN: How do you go to production without a staging environment?", "entities": [], "source": "hackernews"}
+{"text": "US court rules on open source license enforcement", "entities": [], "source": "hackernews"}
+{"text": "A swift response to the npm supply chain attack", "entities": [], "source": "hackernews"}
+{"text": "Show HN: Ollama UI for running Llama models on your laptop", "entities": [[9, 15, "TECH"], [31, 36, "TECH"]], "source": "hackernews"}
+{"text": "Rust belt cities see a surge in remote tech jobs", "entities": [], "source": "hackernews"}
+{"text": "Apple pie recipe from a retired kernel developer", "entities": [], "source": "hackernews"}
+{"text": "The notion of simplicity in API design", "entities": [], "source": "hackernews"}
+{"text": "Why Python 3.13 removes the GIL (optionally)", "entities": [[4, 10, "TECH"]], "source": "hackernews"}
+{"text": "Docker Desktop now ships with built-in Kubernetes tooling for ARM", "entities": [[0, 6, "TECH"], [39, 49, "TECH"]], "source": "hackernews"}
+{"text": "Show HN: I built a Postgres extension for vector search in a weekend", "entities": [[19, 27, "TECH"]], "source": "hackernews"}
+{"text": "Linus Torvalds responds to the Rust in Linux debate", "entities": [[31, 35, "TECH"], [39, 44, "TECH"]], "source": "hackernews"}
+{"text": "TypeScript 5.6 beta announced", "entities": [[0, 10, "TECH"]], "source": "hackernews"}
+{"text": "Ask HN: Best way to learn Haskell in 2025?", "entities": [[26, 33, "TECH"]], "source": "hackernews"}
+{"text": "Mozilla layoffs hit the Berlin office", "entities": [], "source": "hackernews"}
+{"text": "DuckDB as a replacement for Pandas in small data pipelines", "entities": [[0, 6, "TECH"], [28, 34, "TECH"]], "source": "hackernews"}
+{"text": "Show HN: Tauri vs Electron memory benchmark", "entities": [[9, 14, "TECH"], [18, 26, "TECH"]], "source": "hackernews"}
+{"text": "Claude wrote 90% of my side project, here is what broke", "entities": [[0, 6, "TECH"]], "source": "hackernews"}
+{"text": "Elon Musk says the next model will ship in March", "entities": [], "source": "hackernews"}
+{"text": "OpenAI releases new reasoning model with lower pricing", "entities": [[0, 6, "TECH"]], "source": "hackernews"}
+{"text": "Show HN: Neovim plugin that explains stack traces with GPT-4", "entities": [[9, 15, "TECH"], [55, 60, "TECH"]], "source": "hackernews"}
+{"text": "The long tail of Linux kernel regressions", "entities": [[17, 22, "TECH"]], "source": "hackernews"}
+{"text": "Terraform license change prompts community fork", "entities": [[0, 9, "TECH"]], "source": "hackernews"}
+{"text": "Switzerland approves new e-ID law", "entities": [], "source": "hackernews"}
+{"text": "Show HN: Tiny WebAssembly runtime in 5k lines of C", "entities": [[14, 25, "TECH"], [49, 50, "TECH"]], "source": "hackernews"}
+{"text": "Building a distributed database from scratch with Elixir", "entities": [[50, 56, "TECH"]], "source": "hackernews"}
+{"text": "How Cloudflare routes 10 million requests per second", "entities": [[4, 14, "TECH"]], "source": "hackernews"}
+{"text": "Ask HN: Anyone using HTMX in production at scale?", "entities": [[21, 25, "TECH"]], "source": "hackernews"}
+{"text": "Git 2.45 adds a new merge strategy", "entities": [[0, 3, "TECH"]], "source": "hackernews"}
+{"text": "What happened to the Chicago tech scene?", "entities": [], "source": "hackernews"}
+{"text": "Supabase raises Series C", "entities": [[0, 8, "TECH"]], "source": "hackernews"}
+{"text": "Show HN: Open-source alternative to Notion built with Svelte", "entities": [[36, 42, "TECH"], [54, 60, "TECH"]], "source": "hackernews"}
+{"text": "My favorite Vim tricks after 15 years", "entities": [[12, 15, "TECH"]], "source": "hackernews"}
+{"text": "A look at Mojo's memory model", "entities": [[10, 14, "TECH"]], "source": "hackernews"}
+{"text": "Why is Nginx still so popular?", "entities": [[7, 12, "TECH"]], "source": "hackernews"}
+{"text": "Ask HN: Should I learn Rust or Go for backend work?", "entities": [[23, 27, "TECH"], [31, 33, "TECH"]], "source": "hackernews"}
+{"text": "Go back to basics: why plain HTML is enough for most sites", "entities": [[29, 33, "TECH"]], "source": "hackernews"}
+{"text": "Show HN: Ghostty terminal reaches 1.0", "entities": [[9, 16, "TECH"]], "source": "hackernews"}
+{"text": "The Erlang VM is a hidden gem for fault tolerance", "entities": [[4, 10, "TECH"]], "source": "hackernews"}
+{"text": "Show HN: Tailscale alternative using WireGuard and SQLite", "entities": [[9, 18, "TECH"], [37, 46, "TECH"], [51, 57, "TECH"]], "source": "hackernews"}
+{"text": "Germany to fund open source maintainers", "entities": [], "source": "hackernews"}
+{"text": "Fast, cheap, and good: choose two (a ClickHouse story)", "entities": [[37, 47, "TECH"]], "source": "hackernews"}
+{"text": "Bun 1.2 is out with a built-in Postgres client", "entities": [[0, 3, "TECH"], [31, 39, "TECH"]], "source": "hackernews"}
+{"text": "Ask HN: What is your Emacs setup?", "entities": [[21, 26, "TECH"]], "source": "hackernews"}
+{"text": "A decade of Rails upgrades: lessons learned", "entities": [[12, 17, "TECH"]], "source": "hackernews"}
+{"text": "[Discussion] PyTorch vs TensorFlow in 2025, which one should I pick?", "entities": [[13, 20, "TECH"], [24, 34, "TECH"]], "source": "reddit"}
+{"text": "Just finished my first Flutter app and I have some questions", "entities": [[23, 30, "TECH"]], "source": "reddit"}
+{"text": "r/rust: Announcing Axum 0.8", "entities": [[19, 23, "TECH"]], "source": "reddit"}
+{"text": "Need help with Docker compose networking, containers cannot reach each other", "entities": [[15, 21, "TECH"]], "source": "reddit"}
+{"text": "Is Tailwind CSS worth it for large projects?", "entities": [[3, 11, "TECH"]], "source": "reddit"}
+{"text": "Why does my React component re-render every time?", "entities": [[12, 17, "TECH"]], "source": "reddit"}
+{"text": "Ubuntu 24.04 upgrade broke my NVIDIA drivers", "entities": [[0, 6, "TECH"], [30, 36, "TECH"]], "source": "reddit"}
+{"text": "TIL you can run Doom inside a PDF", "entities": [], "source": "reddit"}
+{"text": "Finally switched from VS Code to Neovim, AMA", "entities": [[22, 29, "TECH"], [33, 39, "TECH"]], "source": "reddit"}
+{"text": "Anyone else tired of JavaScript fatigue?", "entities": [[21, 31, "TECH"]], "source": "reddit"}
+{"text": "My cat knocked over my Raspberry Pi cluster", "entities": [[23, 35, "TECH"]], "source": "reddit"}
+{"text": "Django or FastAPI for a new REST API?", "entities": [[0, 6, "TECH"], [10, 17, "TECH"]], "source": "reddit"}
+{"text": "Seeking advice: moving from MySQL to PostgreSQL with zero downtime", "entities": [[28, 33, "TECH"], [37, 47, "TECH"]], "source": "reddit"}
+{"text": "Meme Monday: when the build passes but production is on fire", "entities": [], "source": "reddit"}
+{"text": "What is the best laptop for Linux development under $1500?", "entities": [[28, 33, "TECH"]], "source": "reddit"}
+{"text": "Mark Zuckerberg announces open weights for new Llama release", "entities": [[47, 52, "TECH"]], "source": "reddit"}
+{"text": "How I learned Kotlin in 30 days coming from Java", "entities": [[14, 20, "TECH"], [44, 48, "TECH"]], "source": "reddit"}
+{"text": "The Swift Taylor concert tickets are a bot nightmare", "entities": [], "source": "reddit"}
+{"text": "My homelab runs Proxmox, Pi-hole and Home Assistant", "entities": [[16, 23, "TECH"], [25, 32, "TECH"], [37, 51, "TECH"]], "source": "reddit"}
+{"text": "Is Svelte 5 stable enough for production?", "entities": [[3, 9, "TECH"]], "source": "reddit"}
+{"text": "Beginner question: what is the difference between Git and GitHub?", "entities": [[50, 53, "TECH"], [58, 64, "TECH"]], "source": "reddit"}
+{"text": "Stable Diffusion produces weird hands again, any fixes?", "entities": [[0, 16, "TECH"]], "source": "reddit"}
+{"text": "Unpopular opinion: Kubernetes is overkill for most startups", "entities": [[19, 29, "TECH"]], "source": "reddit"}
+{"text": "Looking for feedback on my Next.js and Prisma starter template", "entities": [[27, 34, "TECH"], [39, 45, "TECH"]], "source": "reddit"}
+{"text": "Reminder: back up your Postgres databases", "entities": [[23, 31, "TECH"]], "source": "reddit"}
+{"text": "Why is Python so slow at loops and how does NumPy fix it?", "entities": [[7, 13, "TECH"], [44, 49, "TECH"]], "source": "reddit"}
+{"text": "How to Deploy a FastAPI App to AWS Lambda", "entities": [[16, 23, "TECH"], [31, 34, "TECH"]], "source": "devto"}
+{"text": "10 Git Commands Every Developer Should Know", "entities": [[3, 6, "TECH"]], "source": "devto"}
+{"text": "Building a REST API with Express and MongoDB", "entities": [[25, 32, "TECH"], [37, 44, "TECH"]], "source": "devto"}
+{"text": "Getting Started with GraphQL and Apollo Server", "entities": [[21, 28, "TECH"], [33, 39, "TECH"]], "source": "devto"}
+{"text": "A Beginner's Guide to TypeScript Generics", "entities": [[22, 32, "TECH"]], "source": "devto"}
+{"text": "Why I Stopped Using Redux for State Management", "entities": [[20, 25, "TECH"]], "source": "devto"}
+{"text": "Understanding the JavaScript Event Loop", "entities": [[18, 28, "TECH"]], "source": "devto"}
+{"text": "Creating a CI/CD Pipeline with GitHub Actions and Docker", "entities": [[31, 45, "TECH"], [50, 56, "TECH"]], "source": "devto"}
+{"text": "How I Landed My First Job as a Developer", "entities": [], "source": "devto"}
+{"text": "Build a Chatbot with LangChain and OpenAI in 20 Minutes", "entities": [[21, 30, "TECH"], [35, 41, "TECH"]], "source": "devto"}
+{"text": "Learn Rust by Building a CLI Tool", "entities": [[6, 10, "TECH"]], "source": "devto"}
+{"text": "Vue 3 Composition API: A Practical Guide", "entities": [[0, 3, "TECH"]], "source": "devto"}
+{"text": "Monitoring Your Services with Prometheus and Grafana", "entities": [[30, 40, "TECH"], [45, 52, "TECH"]], "source": "devto"}
+{"text": "Top 5 Burnout Signs in Software Teams", "entities": [], "source": "devto"}
+{"text": "Dockerizing a Django Application with PostgreSQL", "entities": [[14, 20, "TECH"], [38, 48, "TECH"]], "source": "devto"}
+{"text": "Stop Using var: Modern JavaScript Habits", "entities": [[23, 33, "TECH"]], "source": "devto"}
+{"text": "Serverless Node.js Functions on Vercel", "entities": [[11, 18, "TECH"], [32, 38, "TECH"]], "source": "devto"}
+{"text": "Testing React Components with Vitest and Testing Library", "entities": [[8, 13, "TECH"], [30, 36, "TECH"], [41, 56, "TECH"]], "source": "devto"}
+{"text": "What the House of Dragons taught me about code review", "entities": [], "source": "devto"}
+{"text": "Authentication in Next.js with Auth.js", "entities": [[18, 25, "TECH"], [31, 38, "TECH"]], "source": "devto"}
+{"text": "Writing Your First Terraform Module", "entities": [[19, 28, "TECH"]], "source": "devto"}
+{"text": "A Gentle Introduction to Kafka Streams", "entities": [[25, 30, "TECH"]], "source": "devto"}
+{"text": "Mastering CSS Grid in One Afternoon", "entities": [[10, 13, "TECH"]], "source": "devto"}
+{"text": "Using Ansible to Configure a Fleet of Ubuntu Servers", "entities": [[6, 13, "TECH"], [38, 44, "TECH"]], "source": "devto"}
+{"text": "Astro vs Next.js for Content Sites", "entities": [[0, 5, "TECH"], [9, 16, "TECH"]], "source": "devto"}
+{"text": "A tour of OCaml's new effect handlers", "entities": [[10, 15, "TECH"]], "source": "lobsters"}
+{"text": "Parsing JSON at gigabytes per second", "entities": [[8, 12, "TECH"]], "source": "lobsters"}
+{"text": "Debugging Rust async stack traces", "entities": [[10, 14, "TECH"]], "source": "lobsters"}
+{"text": "Nix flakes for reproducible dev shells", "entities": [[0, 3, "TECH"]], "source": "lobsters"}
+{"text": "Why SQLite does not use Git for its source control", "entities": [[4, 10, "TECH"], [24, 27, "TECH"]], "source": "lobsters"}
+{"text": "Exploring the Zig build system", "entities": [[14, 17, "TECH"]], "source": "lobsters"}
+{"text": "The case for Lua as an embedded scripting language", "entities": [[13, 16, "TECH"]], "source": "lobsters"}
+{"text": "Gleam v1.5 released", "entities": [[0, 5, "TECH"]], "source": "lobsters"}
+{"text": "Static linking Go binaries with musl", "entities": [[15, 17, "TECH"], [32, 36, "TECH"]], "source": "lobsters"}
+{"text": "A formal model of Git merges", "entities": [[18, 21, "TECH"]], "source": "lobsters"}
+{"text": "Memory safety in C++ without a rewrite", "entities": [[17, 20, "TECH"]], "source": "lobsters"}
+{"text": "How Postgres implements MVCC", "entities": [[4, 12, "TECH"]], "source": "lobsters"}
+{"text": "Reading the Linux scheduler source", "entities": [[12, 17, "TECH"]], "source": "lobsters"}
+{"text": "Implementing a garbage collector in Scheme", "entities": [[36, 42, "TECH"]], "source": "lobsters"}
+{"text": "The state of WebAssembly garbage collection", "entities": [[13, 24, "TECH"]], "source": "lobsters"}
+{"text": "A history of the Perl community", "entities": [[17, 21, "TECH"]], "source": "lobsters"}
+{"text": "Writing a Lisp interpreter in Haskell", "entities": [[10, 14, "TECH"], [30, 37, "TECH"]], "source": "lobsters"}
+{"text": "Rust is not a silver bullet for the Rust belt economy", "entities": [], "source": "lobsters"}
+{"text": "How do I convert a string to int in Python?", "entities": [[36, 42, "TECH"]], "source": "stackoverflow"}
+{"text": "React useEffect runs twice in development, is this expected?", "entities": [[0, 5, "TECH"]], "source": "stackoverflow"}
+{"text": "Why does Java HashMap allow null keys?", "entities": [[9, 13, "TECH"]], "source": "stackoverflow"}
+{"text": "Cannot connect to MySQL from Docker container: connection refused", "entities": [[18, 23, "TECH"], [29, 35, "TECH"]], "source": "stackoverflow"}
+{"text": "Difference between let and const in JavaScript", "entities": [[36, 46, "TECH"]], "source": "stackoverflow"}
+{"text": "How to undo the last Git commit?", "entities": [[21, 24, "TECH"]], "source": "stackoverflow"}
+{"text": "Pandas merge produces duplicate rows", "entities": [[0, 6, "TECH"]], "source": "stackoverflow"}
+{"text": "How do I go to a specific line in Vim?", "entities": [[34, 37, "TECH"]], "source": "stackoverflow"}
+{"text": "Kotlin coroutine cancelled unexpectedly", "entities": [[0, 6, "TECH"]], "source": "stackoverflow"}
+{"text": "Unable to install numpy on Apple Silicon with pip", "entities": [[18, 23, "TECH"], [46, 49, "TECH"]], "source": "stackoverflow"}
+{"text": "C# async method never returns when called from WPF UI thread", "entities": [[0, 2, "TECH"], [47, 50, "TECH"]], "source": "stackoverflow"}
+{"text": "SQL query returns different results in SQLite and PostgreSQL", "entities": [[0, 3, "TECH"], [39, 45, "TECH"], [50, 60, "TECH"]], "source": "stackoverflow"}
+{"text": "How to set up ESLint with TypeScript in a monorepo?", "entities": [[14, 20, "TECH"], [26, 36, "TECH"]], "source": "stackoverflow"}
+{"text": "Why is my Rust borrow checker complaining about a closure?", "entities": [[10, 14, "TECH"]], "source": "stackoverflow"}
+{"text": "Angular reactive forms validation not triggering", "entities": [[0, 7, "TECH"]], "source": "stackoverflow"}
+{"text": "How to center a div with CSS flexbox?", "entities": [[25, 28, "TECH"]], "source": "stackoverflow"}
+{"text": "Flask returns 404 for blueprint routes", "entities": [[0, 5, "TECH"]], "source": "stackoverflow"}
+{"text": "What does the Swift keyword guard do?", "entities": [[14, 19, "TECH"]], "source": "stackoverflow"}
+{"text": "The house always wins: simulating a casino in Monte Carlo", "entities": [], "source": "stackoverflow"}
+{"text": "Just pushed my first Zig PR upstream, feels great #opensource", "entities": [[21, 24, "TECH"]], "source": "mastodon"}
+{"text": "New blog post: why I left Twitter and never looked back", "entities": [], "source": "mastodon"}
+{"text": "Anyone running Mastodon on a Raspberry Pi 5? Looking for tips", "entities": [[15, 23, "TECH"], [29, 41, "TECH"]], "source": "mastodon"}
+{"text": "Spent the weekend porting my game to Godot 4.3, the new tilemap editor rocks", "entities": [[37, 42, "TECH"]], "source": "mastodon"}
+{"text": "Today I learned Ruby has pattern matching. Where have I been", "entities": [[16, 20, "TECH"]], "source": "mastodon"}
+{"text": "Good morning! Coffee and Rust compiler errors", "entities": [[25, 29, "TECH"]], "source": "mastodon"}
+{"text": "Please boost: our Debian package maintainers need help", "entities": [[18, 24, "TECH"]], "source": "mastodon"}
+{"text": "Linux on the desktop is finally good, I switched my parents too", "entities": [[0, 5, "TECH"]], "source": "mastodon"}
+{"text": "Reading about Erlang supervisors on a rainy Sunday", "entities": [[14, 20, "TECH"]], "source": "mastodon"}
+{"text": "Fedora 41 is out and the install was smooth", "entities": [[0, 6, "TECH"]], "source": "mastodon"}
+{"text": "Anyone running Mastodon on a Raspberry Pi 5 with Docker?", "entities": [[15, 23, "TECH"], [29, 41, "TECH"], [49, 55, "TECH"]], "source": "mastodon"}
+{"text": "Notion of the day: every bug is a missing test", "entities": [], "source": "mastodon"}
+{"text": "Hot take: YAML was a mistake", "entities": [[10, 14, "TECH"]], "source": "mastodon"}
+{"text": "Open source maintainers deserve paychecks, not thank-you notes", "entities": [], "source": "mastodon"}
+{"text": "My Home Assistant automation just turned on the lights at 3am again", "entities": [[3, 17, "TECH"]], "source": "mastodon"}
+{"text": "Anthropic publishes new interpretability research on Claude", "entities": [[0, 9, "TECH"], [53, 59, "TECH"]], "source": "hackernews"}
+{"text": "Llama 3.1 405B runs on a cluster of Mac Studio machines", "entities": [[0, 5, "TECH"]], "source": "hackernews"}
+{"text": "Show HN: A Rust crate for parsing TOML faster than serde", "entities": [[11, 15, "TECH"], [34, 38, "TECH"], [51, 56, "TECH"]], "source": "hackernews"}
+{"text": "Deno 2.0 improves npm compatibility", "entities": [[0, 4, "TECH"], [18, 21, "TECH"]], "source": "hackernews"}
+{"text": "Svelte vs React: a performance comparison", "entities": [[0, 6, "TECH"], [10, 15, "TECH"]], "source": "hackernews"}
+{"text": "Gemini 2.0 Flash is now generally available", "entities": [[0, 6, "TECH"]], "source": "hackernews"}
+{"text": "Postgres 17 released", "entities": [[0, 8, "TECH"]], "source": "hackernews"}
+{"text": "Why Java is still the enterprise default", "entities": [[4, 8, "TECH"]], "source": "hackernews"}
+{"text": "Kotlin Multiplatform goes stable", "entities": [[0, 6, "TECH"]], "source": "hackernews"}
+{"text": "Launch HN: A better Jenkins for small teams", "entities": [[20, 27, "TECH"]], "source": "hackernews"}
+{"text": "Julia 1.11 improves startup time", "entities": [[0, 5, "TECH"]], "source": "hackernews"}
+{"text": "Laravel Cloud launches", "entities": [[0, 7, "TECH"]], "source": "hackernews"}
+{"text": "How Discord stores trillions of messages with ScyllaDB", "entities": [[46, 54, "TECH"]], "source": "hackernews"}
+{"text": "Obsidian vs Logseq for a second brain setup", "entities": [[0, 8, "TECH"], [12, 18, "TECH"]], "source": "reddit"}
+{"text": "Is learning PHP still worth it in 2025?", "entities": [[12, 15, "TECH"]], "source": "reddit"}
+{"text": "Need help choosing between Flutter and React Native for my startup", "entities": [[27, 34, "TECH"], [39, 51, "TECH"]], "source": "reddit"}
+{"text": "Blender 4.2 LTS released with new EEVEE renderer", "entities": [[0, 7, "TECH"]], "source": "reddit"}
+{"text": "Why Bun is Not Ready to Replace Node.js Yet", "entities": [[4, 7, "TECH"], [32, 39, "TECH"]], "source": "devto"}
+{"text": "Windows 11 update breaks WSL networking", "entities": [[0, 7, "TECH"], [25, 28, "TECH"]], "source": "hackernews"}
+{"text": "Nobody wants to pay for the US cloud anymore", "entities": [], "source": "hackernews"}
+{"text": "How to run Llama locally with llama.cpp", "entities": [[11, 16, "TECH"], [30, 39, "TECH"]], "source": "hackernews"}
+{"text": "Show HN: Go to market playbook for developer tools", "entities": [], "source": "hackernews"}
+{"text": "Ask HN: What is your favorite Python web framework?", "entities": [[30, 36, "TECH"]], "source": "hackernews"}
+{"text": "The Paris Olympics used a lot of open source software", "entities": [], "source": "hackernews"}
+{"text": "Is it possible to use Redis as a primary database?", "entities": [[22, 27, "TECH"]], "source": "stackoverflow"}
+{"text": "Why C still matters for embedded systems", "entities": [[4, 5, "TECH"]], "source": "lobsters"}
