@@ -35,3 +35,8 @@ jobs:
           REDDIT_USER_AGENT: ${{ secrets.REDDIT_USER_AGENT }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m src.pipeline.main --no-post
+
+      - name: Health check
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m src.pipeline.health_check
