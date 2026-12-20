@@ -97,21 +97,18 @@ def _dry_run_output(trends: list, renderer: ImageRenderer) -> None:
 def _link_and_build_stats(db: DatabaseGateway, mention_ids: list[int]) -> None:
     """Link new mentions to techs, then rebuild yesterday's and today's daily stats.
 
-    Failures are logged and do not stop the pipeline: the stats are derived data.
+    Failures propagate so the daily job fails visibly; training depends on these rows.
     """
     from datetime import timedelta
 
     from src.features.daily_stats import build_day
     from src.features.linking import link_mentions
 
-    try:
-        with db.connection() as conn:
-            link_mentions(conn, mention_ids)
-            today = datetime.now(UTC).date()
-            build_day(conn, today - timedelta(days=1))
-            build_day(conn, today)
-    except Exception:
-        logger.exception("Linking / daily stats failed")
+    with db.connection() as conn:
+        link_mentions(conn, mention_ids)
+        today = datetime.now(UTC).date()
+        build_day(conn, today - timedelta(days=1))
+        build_day(conn, today)
 
 
 def run(dry_run: bool = False) -> None:

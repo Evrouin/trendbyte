@@ -152,3 +152,14 @@ def test_pipeline_hook_links_and_builds_today(db_url: str) -> None:
     with psycopg.connect(db_url) as c:
         n = c.execute("SELECT COUNT(*) FROM tech_daily_stats").fetchone()
     assert n == (2,)
+
+
+def test_link_and_build_stats_propagates_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.pipeline import main as pipeline_main
+
+    class BrokenDB:
+        def connection(self) -> None:
+            raise RuntimeError("db down")
+
+    with pytest.raises(RuntimeError, match="db down"):
+        pipeline_main._link_and_build_stats(BrokenDB(), [1])  # type: ignore[arg-type]
