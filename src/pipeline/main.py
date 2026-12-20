@@ -191,13 +191,14 @@ def run(dry_run: bool = False) -> None:
 
 
 def _register_new_techs(mentions: list, database_url: str) -> None:
+    """Record names seen 3+ times as unreviewed candidates (never valid until approved)."""
+    from collections import Counter
+
+    import psycopg
+
+    counts = Counter(m.name.lower().strip() for m in mentions if len(m.name.strip()) >= 2)
+
     try:
-        from collections import Counter
-
-        import psycopg
-
-        counts = Counter(m.name.lower().strip() for m in mentions if len(m.name.strip()) >= 2)
-
         with psycopg.connect(database_url) as conn:
             for alias, count in counts.items():
                 if count < 3:
@@ -219,12 +220,14 @@ def _register_new_techs(mentions: list, database_url: str) -> None:
                 ).fetchone()
                 if row:
                     conn.execute(
-                        "INSERT INTO tech_aliases (tech_id, alias, source) VALUES (%s, %s, 'discovered') ON CONFLICT DO NOTHING",
+                        "INSERT INTO tech_aliases (tech_id, alias, source, status) "
+                        "VALUES (%s, %s, 'discovered', 'candidate') ON CONFLICT DO NOTHING",
                         (row[0], alias),
                     )
             conn.commit()
     except Exception:
-        pass
+        logger.exception("Failed to register new tech candidates")
+        raise
 
 
 if __name__ == "__main__":
