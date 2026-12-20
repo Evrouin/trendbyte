@@ -22,8 +22,8 @@ def _seed(url: str) -> None:
             "SELECT id, 'unity', 'legacy' FROM categories WHERE name = 'languages'"
         )
         c.execute(
-            "INSERT INTO trends (name, mentions, growth_pct, score, sources, calculated_at) "
-            "VALUES ('Unity', 5, 10, 100, ARRAY['hackernews'], NOW())"
+            "INSERT INTO trends (name, mentions, growth_pct, score, sources, calculated_at, "
+            "score_version) VALUES ('Unity', 5, 10, 100, ARRAY['hackernews'], NOW(), 2)"
         )
         c.commit()
 

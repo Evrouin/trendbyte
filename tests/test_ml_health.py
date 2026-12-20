@@ -39,8 +39,8 @@ def _seed(url: str) -> None:
             "SELECT id, 'foox', 'candidate' FROM tech_names WHERE canonical_name = 'Foox'"
         )
         c.execute(
-            "INSERT INTO trends (name, score, calculated_at) "
-            "VALUES ('Pythonx', 1, NOW()), ('privacy', 1, NOW())"
+            "INSERT INTO trends (name, score, calculated_at, score_version) "
+            "VALUES ('Pythonx', 1, NOW(), 2), ('privacy', 1, NOW(), 2), ('Foox', 1, NOW(), 1)"
         )
         c.execute(
             "INSERT INTO tech_daily_stats (tech_id, day, mentions, discussion_mentions, sources, first_seen) "

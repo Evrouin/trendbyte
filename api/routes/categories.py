@@ -7,6 +7,7 @@ from psycopg import AsyncConnection
 
 from api.database import get_db
 from src.catalog_sql import approved_name
+from src.score_version import CURRENT_SCORE_VERSION
 
 router = APIRouter(tags=["categories"])
 
@@ -43,9 +44,10 @@ async def get_categories(
                 "  JOIN categories c ON c.id = ck.category_id "
                 "  WHERE c.name = %s AND ck.status = 'approved'"
                 ") AND " + approved_name("t.name") + " "
+                "AND t.score_version = %s "
                 "AND t.calculated_at > NOW() - INTERVAL '7 days' "
                 "ORDER BY t.score DESC LIMIT 3",
-                (cat["name"],),
+                (cat["name"], CURRENT_SCORE_VERSION),
             )
         ).fetchall()
         result.append(

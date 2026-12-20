@@ -96,12 +96,12 @@ def test_label_b_top10_entry(conn: psycopg.Connection) -> None:
     backfill(conn, D0, END)
     for offset in range(8, 14):  # Go in the top 10 in the past window only
         conn.execute(
-            "INSERT INTO trends (name, mentions, score, calculated_at) VALUES ('Go', 3, 9, %s)",
+            "INSERT INTO trends (name, mentions, score, calculated_at, score_version) VALUES ('Go', 3, 9, %s, 2)",
             (at(D0 + timedelta(days=offset)),),
         )
     for offset in range(14, 19):  # Rust enters afterwards
         conn.execute(
-            "INSERT INTO trends (name, mentions, score, calculated_at) VALUES ('Rust', 3, 9, %s)",
+            "INSERT INTO trends (name, mentions, score, calculated_at, score_version) VALUES ('Rust', 3, 9, %s, 2)",
             (at(D0 + timedelta(days=offset)),),
         )
     _, _, yb, keys, _ = build_dataset(conn, T, END)

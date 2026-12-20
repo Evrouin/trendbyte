@@ -6,7 +6,7 @@ so stats must be built for the whole range (see daily_stats.backfill).
 
 Labels (horizon h, default 7):
   A: mentions in t+1..t+h >= 2x mentions in t-h+1..t, and >= 3.
-  B: the tech is in the trends top 10 during t+1..t+h and was not during t-h+1..t.
+  B: the tech is in the current-version (emergence) trends top 10 during t+1..t+h and was not during t-h+1..t.
      Trends are matched to techs through approved aliases. B is -1 (unknown) if fewer
      than 4 of the h future days or fewer than 4 of the h past days have any trends run.
 Rows whose label window extends past `end` are excluded.
@@ -22,6 +22,8 @@ import numpy as np
 import numpy.typing as npt
 import psycopg
 from psycopg.rows import tuple_row
+
+from src.score_version import CURRENT_SCORE_VERSION
 
 SOURCES = (
     "arxiv",
@@ -183,16 +185,18 @@ def _trend_top_days(
             "FROM trends t "
             "JOIN tech_aliases ta ON ta.alias = LOWER(t.name) AND ta.status = 'approved' "
             "WHERE (t.calculated_at AT TIME ZONE 'UTC')::date BETWEEN %s AND %s "
+            "AND t.score_version = %s "
             "GROUP BY 1, 2",
-            (first, last),
+            (first, last, CURRENT_SCORE_VERSION),
         )
         per_day: dict[date, list[tuple[float, int]]] = defaultdict(list)
         for d, tech_id, score in cur.fetchall():
             per_day[d].append((score or 0.0, tech_id))
         cur.execute(
             "SELECT DISTINCT (calculated_at AT TIME ZONE 'UTC')::date FROM trends "
-            "WHERE (calculated_at AT TIME ZONE 'UTC')::date BETWEEN %s AND %s",
-            (first, last),
+            "WHERE (calculated_at AT TIME ZONE 'UTC')::date BETWEEN %s AND %s "
+            "AND score_version = %s",
+            (first, last, CURRENT_SCORE_VERSION),
         )
         run_days = {(r[0] - first).days for r in cur.fetchall()}
     top: dict[int, set[int]] = defaultdict(set)

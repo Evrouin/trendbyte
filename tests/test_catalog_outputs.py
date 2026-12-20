@@ -27,8 +27,8 @@ def _seed(url: str) -> None:
             )
         for name in ("Python", "House", "US", "Unknown"):
             conn.execute(
-                "INSERT INTO trends (name, mentions, growth_pct, score, sources) "
-                "VALUES (%s, 10, 20, 50, ARRAY['hn'])",
+                "INSERT INTO trends (name, mentions, growth_pct, score, sources, score_version) "
+                "VALUES (%s, 10, 20, 50, ARRAY['hn'], 2)",
                 (name,),
             )
             conn.execute(
@@ -81,8 +81,8 @@ def test_content_generator_excludes_non_approved(db_url: str) -> None:
     with psycopg.connect(db_url) as conn:
         # make a junk name the top trend; it must still be skipped
         conn.execute(
-            "INSERT INTO trends (name, mentions, growth_pct, score, sources) "
-            "VALUES ('House', 99, 50, 999, ARRAY['hn'])"
+            "INSERT INTO trends (name, mentions, growth_pct, score, sources, score_version) "
+            "VALUES ('House', 99, 50, 999, ARRAY['hn'], 2)"
         )
     gen = ContentGenerator(db_url)
     assert gen.generate_daily()["trend_name"] == "Python"

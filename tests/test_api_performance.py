@@ -42,8 +42,8 @@ def test_cache_key_ignores_per_request_objects() -> None:
 def _seed(url: str) -> None:
     with psycopg.connect(url) as c:
         c.execute(
-            "INSERT INTO trends (name, mentions, growth_pct, score, sources, calculated_at) "
-            "VALUES ('Anthropic', 5, 10, 100, ARRAY['hackernews'], NOW())"
+            "INSERT INTO trends (name, mentions, growth_pct, score, sources, calculated_at, "
+            "score_version) VALUES ('Anthropic', 5, 10, 100, ARRAY['hackernews'], NOW(), 2)"
         )
         c.commit()
 

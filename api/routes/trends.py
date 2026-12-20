@@ -11,6 +11,7 @@ from api.cache import cached
 from api.database import get_db
 from src.catalog_sql import approved_name
 from src.repository import Trends
+from src.score_version import CURRENT_SCORE_VERSION
 
 router = APIRouter(tags=["trends"])
 
@@ -62,9 +63,9 @@ async def get_trends(
         "AVG(growth_pct) as growth_pct, array_agg(DISTINCT unnest_sources) as sources "
         "FROM trends, unnest(sources) as unnest_sources "
         "WHERE calculated_at > NOW() - make_interval(days => %s) "
-        "AND " + approved_name("name") + " "
+        "AND score_version = %s AND " + approved_name("name") + " "
     )
-    params: list[Any] = [days]
+    params: list[Any] = [days, CURRENT_SCORE_VERSION]
 
     if category:
         query += (
@@ -116,9 +117,10 @@ async def get_trends_by_category(
                 "  SELECT ck.keyword FROM category_keywords ck "
                 "  WHERE ck.category_id = %s AND ck.status = 'approved'"
                 ") AND " + approved_name("t.name") + " "
+                "AND t.score_version = %s "
                 "AND t.calculated_at > NOW() - make_interval(days => %s) "
                 "GROUP BY t.name ORDER BY score DESC LIMIT %s",
-                (cat["id"], days, limit),
+                (cat["id"], CURRENT_SCORE_VERSION, days, limit),
             )
         ).fetchall()
 
@@ -131,8 +133,9 @@ async def get_trends_by_category(
                     "  SELECT ck.keyword FROM category_keywords ck "
                     "  WHERE ck.category_id = %s AND ck.status = 'approved'"
                     ") AND " + approved_name("t.name") + " "
+                    "AND t.score_version = %s "
                     "GROUP BY t.name ORDER BY score DESC LIMIT 1",
-                    (cat["id"],),
+                    (cat["id"], CURRENT_SCORE_VERSION),
                 )
             ).fetchall()
 
@@ -181,9 +184,10 @@ async def get_trend_detail(
             "FROM trends t1 "
             "JOIN trends t2 ON t2.calculated_at = t1.calculated_at AND t2.name != t1.name "
             "JOIN tech_aliases ta ON ta.alias = LOWER(t2.name) AND ta.status = 'approved' "
-            "WHERE LOWER(t1.name) = LOWER(%s) "
+            "WHERE LOWER(t1.name) = LOWER(%s) AND t1.score_version = %s "
+            "AND t2.score_version = %s "
             "GROUP BY t2.name ORDER BY score DESC LIMIT 5",
-            (resolved_name,),
+            (resolved_name, CURRENT_SCORE_VERSION, CURRENT_SCORE_VERSION),
         )
     ).fetchall()
 
@@ -194,7 +198,7 @@ async def get_trend_detail(
     try:
         from src.analysis.lifecycle import predict_lifecycle
 
-        lifecycle = await asyncio.to_thread(predict_lifecycle, name)
+        lifecycle = await asyncio.to_thread(predict_lifecycle, resolved_name)
     except Exception:
         pass
 

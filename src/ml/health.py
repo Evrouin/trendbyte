@@ -10,6 +10,7 @@ from psycopg.rows import dict_row
 
 from src.catalog_sql import approved_name
 from src.infra.migrate import migration_files
+from src.score_version import CURRENT_SCORE_VERSION
 
 DEFAULT_REQUIRED_SOURCES: tuple[str, ...] = (
     "hackernews",
@@ -111,7 +112,9 @@ def collect_health(conn: psycopg.Connection[Any]) -> dict[str, Any]:
         junk = cur.execute(
             f"SELECT COUNT(*) AS total, "
             f"COUNT(*) FILTER (WHERE NOT {approved_name('name')}) AS junk "
-            f"FROM trends WHERE calculated_at >= NOW() - INTERVAL '7 days'"
+            f"FROM trends WHERE calculated_at >= NOW() - INTERVAL '7 days' "
+            f"AND score_version = %s",
+            (CURRENT_SCORE_VERSION,),
         ).fetchone() or {"total": 0, "junk": 0}
         junk_share = junk["junk"] / junk["total"] if junk["total"] else 0.0
 
