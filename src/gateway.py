@@ -32,16 +32,18 @@ class DatabaseGateway:
         from src.categorization.display_names import to_display_name
 
         with self._connect() as conn:
+            saved = 0
             for m in mentions:
                 name = to_display_name(m.name)
-                conn.execute(
+                cur = conn.execute(
                     "INSERT INTO mentions (source, name, url, description, stars, forks, score) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
                     (m.source, name, m.url, m.description, m.stars, m.forks, m.score),
                 )
+                saved += max(cur.rowcount, 0)
             conn.commit()
-        logger.info("Saved %d mentions", len(mentions))
-        return len(mentions)
+        logger.info("Saved %d of %d mentions", saved, len(mentions))
+        return saved
 
     def save_trends(self, trends: list[Trend]) -> None:
         """Insert calculated trends."""
