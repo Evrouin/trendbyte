@@ -28,8 +28,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
         run: python -m src.pipeline.cleanup
 
-      - name: Run weekly summary
+      - name: Generate weekly content
         env:
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: echo "Weekly summary skipped — Twitter posting not active"
+        run: |
+          python -c "
+          import json, os
+          from src.content.generator import ContentGenerator
+          content = ContentGenerator(os.environ['DATABASE_URL']).generate_weekly()
+          print(json.dumps(content, indent=2, default=str))
+          "

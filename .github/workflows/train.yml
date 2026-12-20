@@ -9,7 +9,7 @@ jobs:
   train:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -29,10 +29,10 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m src.analysis.train
 
-      - name: Commit updated weights
-        run: |
-          git config user.name "Evrouin"
-          git config user.email "elwaycortez@gmail.com"
-          git add -f models/ 2>/dev/null || true
-          git diff --cached --quiet || git commit -m "chore: update model weights"
-          git push
+      - name: Upload models
+        uses: actions/upload-artifact@v4
+        with:
+          name: models
+          path: models/
+          retention-days: 30
+          if-no-files-found: error
