@@ -117,7 +117,7 @@
 {"text": "The state of WebAssembly garbage collection", "entities": [[13, 24, "TECH"]], "source": "lobsters"}
 {"text": "A history of the Perl community", "entities": [[17, 21, "TECH"]], "source": "lobsters"}
 {"text": "Writing a Lisp interpreter in Haskell", "entities": [[10, 14, "TECH"], [30, 37, "TECH"]], "source": "lobsters"}
-{"text": "Rust is not a silver bullet for the Rust belt economy", "entities": [], "source": "lobsters"}
+{"text": "Rust is not a silver bullet for the Rust belt economy", "entities": [[0, 4, "TECH"]], "source": "lobsters"}
 {"text": "How do I convert a string to int in Python?", "entities": [[36, 42, "TECH"]], "source": "stackoverflow"}
 {"text": "React useEffect runs twice in development, is this expected?", "entities": [[0, 5, "TECH"]], "source": "stackoverflow"}
 {"text": "Why does Java HashMap allow null keys?", "entities": [[9, 13, "TECH"]], "source": "stackoverflow"}
