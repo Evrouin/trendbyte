@@ -6,7 +6,7 @@ import requests
 
 from src.categorization.display_names import to_display_name
 from src.categorization.stopwords import is_valid_tech_name
-from src.collectors import BaseCollector
+from src.collectors import BaseCollector, make_mention
 from src.infra.logger import Logger
 from src.models import Mention
 from src.utils import RateLimitError, retry
@@ -50,19 +50,17 @@ class StackOverflowCollector(BaseCollector):
             tags = item.get("tags", [])
             for tag in tags:
                 if is_valid_tech_name(tag):
-                    mentions.append(
-                        Mention(
-                            source=self.source_name,
-                            name=to_display_name(tag),
-                            url=item.get("link", ""),
-                            description=item.get("title", ""),
-                            stars=item.get("score", 0),
-                            score=float(item.get("view_count", 0) / 100),
-                        )
+                    mention = make_mention(
+                        source=self.source_name,
+                        name=to_display_name(tag),
+                        url=item.get("link", ""),
+                        description=item.get("title", ""),
+                        stars=item.get("score", 0),
+                        score=float(item.get("view_count", 0) / 100),
                     )
+                    if mention:
+                        mentions.append(mention)
                     break
 
-        logger.info(
-            "Collected mentions", extra={"source": self.source_name, "count": len(mentions)}
-        )
+        logger.info("Collected %d mentions from %s", len(mentions), self.source_name)
         return mentions

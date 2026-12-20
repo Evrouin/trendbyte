@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+import re
 from abc import ABC, abstractmethod
 
 from src.models import Mention
@@ -20,3 +22,55 @@ class BaseCollector(ABC):
     def source_name(self) -> str:
         """Return the identifier for this data source."""
         ...
+
+
+_TAG_RE = re.compile(r"<[^>]*>")
+_DANGLING_TAG_RE = re.compile(r"<[^>]*$")
+_WS_RE = re.compile(r"\s+")
+_BAD_NAME_CHARS = frozenset('<>&"')
+
+
+def clean_text(value: str | None) -> str:
+    """Unescape HTML entities, strip tags and trailing tag fragments, collapse whitespace."""
+    if not value:
+        return ""
+    text = html.unescape(value)
+    text = _TAG_RE.sub(" ", text)
+    text = _DANGLING_TAG_RE.sub("", text)
+    return _WS_RE.sub(" ", text).strip()
+
+
+def clean_name(value: str | None) -> str | None:
+    """Return a cleaned tech name, or None if it still contains HTML-like characters."""
+    name = clean_text(value)
+    if not name or any(ch in _BAD_NAME_CHARS for ch in name):
+        return None
+    return name
+
+
+def make_mention(
+    *,
+    source: str,
+    name: str | None,
+    url: str,
+    description: str | None,
+    stars: int | None = None,
+    forks: int | None = None,
+    score: float = 0.0,
+) -> Mention | None:
+    """Build a Mention with a cleaned name/description and non-negative stars/score.
+
+    Returns None when the name is empty or still contains HTML after cleaning.
+    """
+    cleaned = clean_name(name)
+    if cleaned is None:
+        return None
+    return Mention(
+        source=source,
+        name=cleaned,
+        url=url,
+        description=clean_text(description),
+        stars=None if stars is None else max(0, int(stars)),
+        forks=forks,
+        score=max(0.0, float(score)),
+    )

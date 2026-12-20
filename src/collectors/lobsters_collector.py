@@ -6,7 +6,7 @@ import requests
 
 from src.categorization.ner import extract_best_tech_name
 from src.categorization.stopwords import is_valid_tech_name
-from src.collectors import BaseCollector
+from src.collectors import BaseCollector, make_mention
 from src.infra.logger import Logger
 from src.models import Mention
 from src.utils import RateLimitError, retry
@@ -41,18 +41,18 @@ class LobstersCollector(BaseCollector):
             name = valid_tags[0] if valid_tags else self._extract_tech_name(story.get("title", ""))
             if not name:
                 continue
-            mentions.append(
-                Mention(
-                    source=self.source_name,
-                    name=name,
-                    url=story.get("url") or story.get("short_id_url", ""),
-                    description=story.get("title", ""),
-                    stars=story.get("score", 0),
-                    score=float(story.get("score", 0)),
-                )
+            mention = make_mention(
+                source=self.source_name,
+                name=name,
+                url=story.get("url") or story.get("short_id_url", ""),
+                description=story.get("title", ""),
+                stars=story.get("score", 0),
+                score=float(story.get("score", 0)),
             )
+            if mention:
+                mentions.append(mention)
 
-        logger.info("Collected mentions", extra={"source": "lobsters", "count": len(mentions)})
+        logger.info("Collected %d mentions from %s", len(mentions), self.source_name)
         return mentions
 
     def _extract_tech_name(self, title: str) -> str:

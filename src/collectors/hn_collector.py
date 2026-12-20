@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import requests
 
 from src.categorization.ner import extract_best_tech_name
-from src.collectors import BaseCollector
+from src.collectors import BaseCollector, make_mention
 from src.infra.logger import Logger
 from src.models import Mention
 from src.utils import RateLimitError, retry
@@ -50,18 +50,18 @@ class HNCollector(BaseCollector):
             name = self._extract_tech_name(hit.get("title", ""))
             if not name:
                 continue
-            mentions.append(
-                Mention(
-                    source=self.source_name,
-                    name=name,
-                    url=hit.get("url") or f"https://news.ycombinator.com/item?id={hit['objectID']}",
-                    description=hit.get("title", ""),
-                    stars=hit.get("points", 0),
-                    score=float(hit.get("points", 0)),
-                )
+            mention = make_mention(
+                source=self.source_name,
+                name=name,
+                url=hit.get("url") or f"https://news.ycombinator.com/item?id={hit['objectID']}",
+                description=hit.get("title", ""),
+                stars=hit.get("points", 0),
+                score=float(hit.get("points", 0)),
             )
+            if mention:
+                mentions.append(mention)
 
-        logger.info("Collected mentions", extra={"source": "hackernews", "count": len(mentions)})
+        logger.info("Collected %d mentions from %s", len(mentions), self.source_name)
         return mentions
 
     def _extract_tech_name(self, title: str) -> str:

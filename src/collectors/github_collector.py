@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from github import Github, GithubException
 
 from src.categorization.stopwords import is_valid_language
-from src.collectors import BaseCollector
+from src.collectors import BaseCollector, make_mention
 from src.infra.logger import Logger
 from src.models import Mention
 from src.utils import RateLimitError, retry
@@ -45,17 +45,17 @@ class GitHubCollector(BaseCollector):
             name = repo.language
             if not name or not is_valid_language(name):
                 continue
-            mentions.append(
-                Mention(
-                    source=self.source_name,
-                    name=name,
-                    url=repo.html_url,
-                    description=repo.description or "",
-                    stars=repo.stargazers_count,
-                    forks=repo.forks_count,
-                    score=float(repo.stargazers_count),
-                )
+            mention = make_mention(
+                source=self.source_name,
+                name=name,
+                url=repo.html_url,
+                description=repo.description or "",
+                stars=repo.stargazers_count,
+                forks=repo.forks_count,
+                score=float(repo.stargazers_count),
             )
+            if mention:
+                mentions.append(mention)
 
-        logger.info("Collected mentions", extra={"count": len(mentions)})
+        logger.info("Collected %d mentions from %s", len(mentions), self.source_name)
         return mentions

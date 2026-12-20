@@ -7,7 +7,7 @@ from prawcore.exceptions import ResponseException
 
 from src.categorization.display_names import to_display_name
 from src.categorization.ner import extract_best_tech_name
-from src.collectors import BaseCollector
+from src.collectors import BaseCollector, make_mention
 from src.infra.logger import Logger
 from src.models import Mention
 from src.utils import RateLimitError, retry
@@ -43,20 +43,20 @@ class RedditCollector(BaseCollector):
                     name = extract_best_tech_name(post.title)
                     if not name:
                         continue
-                    mentions.append(
-                        Mention(
-                            source=self.source_name,
-                            name=to_display_name(name),
-                            url=post.url,
-                            description=post.title,
-                            stars=post.score,
-                            score=float(post.score),
-                        )
+                    mention = make_mention(
+                        source=self.source_name,
+                        name=to_display_name(name),
+                        url=post.url,
+                        description=post.title,
+                        stars=post.score,
+                        score=float(post.score),
                     )
+                    if mention:
+                        mentions.append(mention)
             except ResponseException as e:
                 if e.response.status_code == 429:
                     raise RateLimitError(f"Reddit rate limit: {e}") from e
                 raise
 
-        logger.info("Collected mentions", extra={"source": "reddit", "count": len(mentions)})
+        logger.info("Collected %d mentions from %s", len(mentions), self.source_name)
         return mentions

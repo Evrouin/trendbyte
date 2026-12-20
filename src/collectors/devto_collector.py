@@ -8,7 +8,7 @@ import requests
 
 from src.categorization.ner import extract_best_tech_name
 from src.categorization.stopwords import is_valid_tech_name
-from src.collectors import BaseCollector
+from src.collectors import BaseCollector, make_mention
 from src.infra.logger import Logger
 from src.models import Mention
 from src.utils import RateLimitError, retry
@@ -45,18 +45,18 @@ class DevtoCollector(BaseCollector):
             name = self._extract_tech_name(article)
             if not name:
                 continue
-            mentions.append(
-                Mention(
-                    source=self.source_name,
-                    name=name,
-                    url=article.get("url", ""),
-                    description=article.get("title", ""),
-                    stars=article.get("positive_reactions_count", 0),
-                    score=float(article.get("positive_reactions_count", 0)),
-                )
+            mention = make_mention(
+                source=self.source_name,
+                name=name,
+                url=article.get("url", ""),
+                description=article.get("title", ""),
+                stars=article.get("positive_reactions_count", 0),
+                score=float(article.get("positive_reactions_count", 0)),
             )
+            if mention:
+                mentions.append(mention)
 
-        logger.info("Collected mentions", extra={"source": "devto", "count": len(mentions)})
+        logger.info("Collected %d mentions from %s", len(mentions), self.source_name)
         return mentions
 
     def _extract_tech_name(self, article: dict[str, Any]) -> str:

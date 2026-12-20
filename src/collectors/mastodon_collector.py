@@ -5,7 +5,7 @@ from __future__ import annotations
 import requests
 
 from src.categorization.ner import extract_best_tech_name
-from src.collectors import BaseCollector
+from src.collectors import BaseCollector, make_mention
 from src.infra.logger import Logger
 from src.models import Mention
 from src.utils import RateLimitError, retry
@@ -38,9 +38,7 @@ class MastodonCollector(BaseCollector):
             if len(mentions) >= 30:
                 break
 
-        logger.info(
-            "Collected mentions", extra={"source": self.source_name, "count": len(mentions)}
-        )
+        logger.info("Collected %d mentions from %s", len(mentions), self.source_name)
         return mentions[:30]
 
     def _collect_trending(self, instance: str) -> list[Mention]:
@@ -79,18 +77,16 @@ class MastodonCollector(BaseCollector):
                 if not name:
                     continue
 
-                mentions.append(
-                    Mention(
-                        source=self.source_name,
-                        name=name,
-                        url=status.get("url", ""),
-                        description=text[:200].strip(),
-                        stars=status.get("favourites_count", 0),
-                        score=float(
-                            status.get("favourites_count", 0) + status.get("reblogs_count", 0)
-                        ),
-                    )
+                mention = make_mention(
+                    source=self.source_name,
+                    name=name,
+                    url=status.get("url", ""),
+                    description=text[:200].strip(),
+                    stars=status.get("favourites_count", 0),
+                    score=float(status.get("favourites_count", 0) + status.get("reblogs_count", 0)),
                 )
+                if mention:
+                    mentions.append(mention)
 
             return mentions
 

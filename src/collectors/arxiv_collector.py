@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ElementTree
 import requests
 
 from src.categorization.ner import extract_best_tech_name
-from src.collectors import BaseCollector
+from src.collectors import BaseCollector, make_mention
 from src.infra.logger import Logger
 from src.models import Mention
 from src.utils import RateLimitError, retry
@@ -69,18 +69,16 @@ class ArxivCollector(BaseCollector):
             if not name:
                 continue
 
-            mentions.append(
-                Mention(
-                    source=self.source_name,
-                    name=name,
-                    url=url,
-                    description=title,
-                    stars=0,
-                    score=1.0,
-                )
+            mention = make_mention(
+                source=self.source_name,
+                name=name,
+                url=url,
+                description=title,
+                stars=0,
+                score=1.0,
             )
+            if mention:
+                mentions.append(mention)
 
-        logger.info(
-            "Collected mentions", extra={"source": self.source_name, "count": len(mentions)}
-        )
+        logger.info("Collected %d mentions from %s", len(mentions), self.source_name)
         return mentions
