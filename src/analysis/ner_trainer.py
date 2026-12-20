@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import random
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -78,10 +80,10 @@ class NERTrainer:
                         continue
                 last_loss = losses.get("ner", 0.0)
 
-        MODEL_DIR.mkdir(parents=True, exist_ok=True)
-        nlp.to_disk(str(MODEL_DIR))
+        accuracy = float(self.evaluate(nlp, test_data))
+        last_loss = float(last_loss)
 
-        accuracy = self.evaluate(nlp, test_data)
+        saved = self._save_if_better(nlp, test_data, accuracy)
 
         logger.info(
             "NER training complete",
@@ -89,6 +91,7 @@ class NERTrainer:
                 "samples": len(train_data),
                 "loss": round(last_loss, 4),
                 "accuracy": round(accuracy, 4),
+                "saved": saved,
             },
         )
 
@@ -98,7 +101,35 @@ class NERTrainer:
             "test_samples": len(test_data),
             "loss": round(last_loss, 4),
             "accuracy": round(accuracy, 4),
+            "saved": saved,
         }
+
+    def _save_if_better(
+        self, nlp: Any, test_data: list[tuple[str, dict[str, Any]]], new_score: float
+    ) -> bool:
+        """Replace the stored model only if it scores >= the existing one on test_data."""
+        if MODEL_DIR.exists():
+            try:
+                old_score = float(self.evaluate(spacy.load(str(MODEL_DIR)), test_data))
+            except Exception as e:
+                logger.warning("Existing NER model unreadable (%s); replacing", e)
+                old_score = -1.0
+            if new_score < old_score:
+                logger.info(
+                    "New NER score %.4f < existing %.4f; keeping existing", new_score, old_score
+                )
+                return False
+
+        MODEL_DIR.parent.mkdir(parents=True, exist_ok=True)
+        tmp = Path(tempfile.mkdtemp(prefix="ner_model_", dir=MODEL_DIR.parent))
+        try:
+            nlp.to_disk(str(tmp))
+            if MODEL_DIR.exists():
+                shutil.rmtree(MODEL_DIR)
+            tmp.rename(MODEL_DIR)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        return True
 
     def evaluate(self, nlp: Any, test_data: list[tuple[str, dict[str, Any]]]) -> float:
         correct = 0
@@ -110,4 +141,4 @@ class NERTrainer:
             if expected & predicted:
                 correct += 1
             total += 1
-        return correct / total if total > 0 else 0.0
+        return float(correct / total) if total > 0 else 0.0
