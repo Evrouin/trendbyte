@@ -12,6 +12,7 @@ STAR_NORMALIZERS: dict[str, float] = {
     "reddit": 0.02,
     "hackernews": 0.33,
     "github": 0.1,
+    "github_trending": 0.1,
     "lobsters": 0.5,
     "devto": 0.2,
     "stackoverflow": 0.25,
