@@ -15,6 +15,7 @@ from api.errors import global_exception_handler
 from api.middleware import CacheMiddleware, RequestSizeLimitMiddleware, SecurityHeadersMiddleware
 from api.routes import categories, content, health, ml, news, predictions, reports, stats, trends
 from api.security import HMACMiddleware
+from src.infra.db_pool import close_sync_pools
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         logger.exception("Database pool init failed; requests will fail until the DB is reachable")
     yield
     await close_pool()
+    close_sync_pools()
 
 
 def create_app() -> FastAPI:
