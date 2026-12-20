@@ -1,4 +1,7 @@
-"""Seed tech_names and tech_aliases from existing data sources."""
+"""Import the StackShare dataset into the catalog as unreviewed candidates.
+
+The curated catalog is seeded by migration 013_seed_curated_catalog.sql.
+"""
 
 from __future__ import annotations
 
@@ -7,9 +10,6 @@ import io
 
 import psycopg
 import requests
-
-from src.categorization.display_names import DISPLAY_NAMES
-from src.categorization.stopwords import KNOWN_TECH
 
 STACKSHARE_URL = "https://raw.githubusercontent.com/captn3m0/stackshare-dataset/master/tools.csv"
 RELEVANT_CATEGORIES = {
@@ -34,26 +34,10 @@ def _upsert_tech(conn: psycopg.Connection, canonical_name: str) -> int:
 
 def _add_alias(conn: psycopg.Connection, tech_id: int, alias: str, source: str) -> None:
     conn.execute(
-        "INSERT INTO tech_aliases (tech_id, alias, source) VALUES (%s, %s, %s) "
-        "ON CONFLICT (alias) DO NOTHING",
+        "INSERT INTO tech_aliases (tech_id, alias, source, status) "
+        "VALUES (%s, %s, %s, 'candidate') ON CONFLICT (alias) DO NOTHING",
         (tech_id, alias.lower(), source),
     )
-
-
-def _seed_display_names(conn: psycopg.Connection) -> None:
-    for key, display in DISPLAY_NAMES.items():
-        tech_id = _upsert_tech(conn, display)
-        _add_alias(conn, tech_id, key, "display_names")
-        if display.lower() != key:
-            _add_alias(conn, tech_id, display.lower(), "display_names")
-
-
-def _seed_known_tech(conn: psycopg.Connection) -> None:
-    existing = {row[0] for row in conn.execute("SELECT canonical_name FROM tech_names").fetchall()}
-    for tech in KNOWN_TECH:
-        if tech not in {e.lower() for e in existing}:
-            tech_id = _upsert_tech(conn, tech)
-            _add_alias(conn, tech_id, tech, "known_tech")
 
 
 def _seed_stackshare(conn: psycopg.Connection) -> None:
@@ -101,9 +85,6 @@ def _seed_stackshare(conn: psycopg.Connection) -> None:
 
 def seed(database_url: str) -> None:
     with psycopg.connect(database_url) as conn:
-        _seed_display_names(conn)
-        _seed_known_tech(conn)
-        print(f"Seeded {len(DISPLAY_NAMES)} display_names + {len(KNOWN_TECH)} known_tech entries")
         _seed_stackshare(conn)
 
 

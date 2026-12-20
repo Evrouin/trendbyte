@@ -8,13 +8,17 @@ integration tests are skipped.
 
 from __future__ import annotations
 
+import json
 import os
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 from urllib.parse import urlparse, urlunparse
 
 import psycopg
 import pytest
+
+from src.categorization.resolver import TechResolver, set_resolver
 
 ADMIN_URL = os.environ.get("TEST_DATABASE_URL", "")
 
@@ -49,3 +53,31 @@ def db_url(empty_db_url: str) -> str:
 
     run_migrations(empty_db_url)
     return empty_db_url
+
+
+CATALOG_FIXTURES = Path(__file__).parent / "fixtures" / "catalog"
+
+
+def curated_mapping() -> dict[str, str]:
+    """alias -> canonical name for the curated catalog (same data migration 013 seeds)."""
+    display = json.loads((CATALOG_FIXTURES / "display_names.json").read_text())
+    known = json.loads((CATALOG_FIXTURES / "known_tech.json").read_text())
+    aliases = json.loads((CATALOG_FIXTURES / "aliases.json").read_text())
+    mapping: dict[str, str] = {}
+    for alias, canonical in display.items():
+        mapping.setdefault(alias.lower(), canonical)
+        mapping.setdefault(canonical.lower(), canonical)
+    for tech in known:
+        mapping.setdefault(tech.lower(), display.get(tech.lower(), tech))
+    for alias, target in aliases.items():
+        mapping.setdefault(alias.lower(), display.get(target, target))
+    return mapping
+
+
+@pytest.fixture(autouse=True)
+def tech_resolver() -> Iterator[TechResolver]:
+    """Install a DB-free resolver holding the curated catalog for every test."""
+    resolver = TechResolver.from_mapping(curated_mapping())
+    set_resolver(resolver)
+    yield resolver
+    set_resolver(None)
