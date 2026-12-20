@@ -7,6 +7,8 @@ from collections.abc import Callable
 from functools import wraps
 from typing import Any, TypeVar
 
+import requests  # type: ignore[import-untyped]
+
 from src.infra.logger import Logger
 
 logger = Logger.get(__name__)
@@ -23,7 +25,7 @@ class RateLimitError(CollectorError):
 
 
 def retry(max_attempts: int = 3, backoff: float = 2.0) -> Callable[[F], F]:
-    """Retry decorator with exponential backoff for rate limits."""
+    """Retry on rate limits and network errors with exponential backoff, then re-raise."""
 
     def decorator(func: F) -> F:
         @wraps(func)
@@ -31,12 +33,13 @@ def retry(max_attempts: int = 3, backoff: float = 2.0) -> Callable[[F], F]:
             for attempt in range(max_attempts):
                 try:
                     return func(*args, **kwargs)
-                except RateLimitError as e:
+                except (RateLimitError, requests.RequestException) as e:
                     if attempt == max_attempts - 1:
                         raise
                     wait = backoff**attempt
                     logger.warning(
-                        "Rate limited, retrying in %.1fs",
+                        "Retrying after %s in %.1fs",
+                        type(e).__name__,
                         wait,
                         extra={"attempt": attempt + 1, "error": str(e)},
                     )
