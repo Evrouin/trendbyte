@@ -29,21 +29,26 @@ class DatabaseGateway:
 
     def save_mentions(self, mentions: list[Mention]) -> int:
         """Insert mentions and return count saved."""
+        return len(self.save_mentions_returning_ids(mentions))
+
+    def save_mentions_returning_ids(self, mentions: list[Mention]) -> list[int]:
+        """Insert mentions (skipping duplicates) and return the ids of the new rows."""
         from src.categorization.display_names import to_display_name
 
+        ids: list[int] = []
         with self._connect() as conn:
-            saved = 0
             for m in mentions:
                 name = to_display_name(m.name)
-                cur = conn.execute(
+                row = conn.execute(
                     "INSERT INTO mentions (source, name, url, description, stars, forks, score) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING id",
                     (m.source, name, m.url, m.description, m.stars, m.forks, m.score),
-                )
-                saved += max(cur.rowcount, 0)
+                ).fetchone()
+                if row is not None:
+                    ids.append(row["id"])
             conn.commit()
-        logger.info("Saved %d of %d mentions", saved, len(mentions))
-        return saved
+        logger.info("Saved %d of %d mentions", len(ids), len(mentions))
+        return ids
 
     def save_trends(self, trends: list[Trend]) -> None:
         """Insert calculated trends."""
