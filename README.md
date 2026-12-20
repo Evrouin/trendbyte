@@ -9,12 +9,13 @@ A tech trend intelligence system that tracks emerging technologies across develo
 ## Features
 
 - 7 collectors (GitHub, Hacker News, Reddit, Dev.to, Lobsters, Stack Overflow, Mastodon)
-- spaCy NER + whitelist-based tech name extraction
+- Tech extraction: approved-alias entity ruler + trained spaCy NER (registry-gated)
 - VADER sentiment analysis on post titles
 - Trend scoring with time decay, star normalization, and source diversity bonus
 - Rising star predictor with confidence scoring
-- ML trend predictor (gradient descent, weekly auto-training)
-- Category classifier (TF-IDF + Logistic Regression)
+- Trend model (calibrated logistic regression / gradient boosting on daily per-tech features), shadow-mode rollout
+- Category model trained on reviewed labels (suggestions only)
+- Is-tech classifier scores candidate names for review
 - Lifecycle detection (rising, peaking, stable, declining)
 - Correlation detection (Pearson correlation on weekly patterns)
 - Content generation (daily signal, weekly recap, monthly report) with Twitter publishing
@@ -38,6 +39,8 @@ src/
 ├── bot/                 Twitter/X posting
 ├── rendering/           HTML to PNG via Playwright + Jinja2
 ├── models/              Domain entities (dataclasses)
+├── features/            Mention linking, daily per-tech stats, trend dataset
+├── ml/                  Model registry, trend / NER / is-tech / category models, health
 ├── gateway.py           Database gateway (PostgreSQL)
 ├── categorization/      NER, stopwords, normalizer, display names, categorizer
 ├── content/             Weekly/daily content generation
@@ -61,6 +64,7 @@ api/
 | `GET /api/trends/{name}/lifecycle` | Trend lifecycle phase (rising, peaking, stable, declining) |
 | `GET /api/trends/by-category` | Trends grouped by category |
 | `GET /api/predictions` | Rising star predictions |
+| `GET /api/ml/health` | Active models, source freshness, junk share, live precision, problems |
 | `GET /api/correlations` | Top correlated tech pairs |
 | `GET /api/categories` | All categories with keywords |
 | `GET /api/categories/predict?text=` | ML-predicted category for text |
@@ -74,9 +78,9 @@ api/
 
 - **Trend Scoring** — time-decayed, star-normalized, source-diversity-boosted scoring
 - **VADER Sentiment** — social media optimized sentiment analysis on post titles
-- **Rising Star Predictor** — gradient descent model, auto-trains weekly from labeled outcomes
+- **Rising Stars** — rule baseline (served by default) plus a trained trend model in shadow mode; switch with `PREDICTIONS_SOURCE=model`
 - **Lifecycle Detection** — classifies trends as rising, peaking, stable, or declining via linear regression
-- **Category Classifier** — TF-IDF + Logistic Regression predicts category from post text
+- **Category Model** — trained only on reviewed tech→category labels; writes suggestions, never keywords
 - **Correlation Detection** — finds techs that trend together using Pearson correlation on weekly patterns
 
 ## Scoring Algorithm
@@ -99,19 +103,23 @@ cd trendbyte
 
 pip install -e ".[dev]"
 pip install -r requirements.txt
-python -m spacy download en_core_web_sm
 
 cp .env.example .env
-python -m src.migrate
+make migrate-local
 ```
 
 ## Usage
 
 ```bash
-python -m src.main --no-post     # Full pipeline without Twitter
-python -m src.main --dry-run     # No DB writes, no posting
-python -m src.backfill           # Backfill historical data
-python -m src.migrate            # Run migrations
+python -m src.pipeline.main --no-post              # Full pipeline without Twitter
+python -m src.pipeline.main --dry-run              # No DB writes, no posting
+python -m src.infra.migrate                        # Run migrations
+python -m src.features.linking --all               # Link all mentions to techs
+python -m src.features.daily_stats --backfill 2026-05-01   # Rebuild daily stats
+python -m src.analysis.train                       # Label predictions, train and register models
+python -m src.ml.registry list trend               # Inspect model versions
+python -m src.ml.review list --limit 50            # Review candidate tech names
+python -m src.pipeline.health_check                # Data and model health (exit 1 on problems)
 ```
 
 ## Configuration
@@ -133,24 +141,38 @@ python -m src.migrate            # Run migrations
 
 | Workflow | Schedule | Description |
 |----------|----------|-------------|
-| Daily | 2 PM UTC | Collect, analyze, score, predict |
+| Daily | 2 PM UTC | Collect, link, build daily stats, score, predict (rule + model shadow), health check |
 | Weekly | Sun 6 PM UTC | Data cleanup (normalization, same-day duplicate removal), then generate weekly content (no posting) |
-| Training | Mon 12 PM UTC | Retrain models; uploads `models/` as a workflow artifact (30 days), no commits |
+| Training | Mon 12 PM UTC | Label past predictions, train trend / category / NER / is-tech models into `model_registry`; promote only if better than active and baselines |
+| Feature Backfill | Manual | Migrate, link all mentions, rebuild daily stats from a start date |
 | Dependency Scanning | On schedule | Check for vulnerable dependencies |
 | SonarCloud | On push | Code quality scan |
 
 ## Development
 
 ```bash
-ruff check src/ api/ tests/
-ruff format src/ api/ tests/
-mypy src/ api/
-pytest tests/ -v
+make db-up          # local Postgres in Docker (localhost:55432)
+make lint           # ruff format check + ruff check
+make format         # apply ruff formatting and fixes
+make typecheck      # mypy (config in pyproject.toml)
+make test-unit      # tests without a database (integration tests skip)
+make test           # full suite against local Postgres, coverage gate 70%
+make audit          # pip-audit on requirements.txt
+make check          # lint + typecheck + test + audit
 ```
+
+Integration tests create and drop a throwaway database per test and refuse non-local URLs.
+
+### Production rollout
+
+1. Deploy; the daily job applies pending migrations (011-023).
+2. Run the Feature Backfill workflow once (start `2026-05-01`).
+3. Run the Training workflow; check `GET /api/ml/health` and `python -m src.ml.registry list trend`.
+4. After 2-3 weeks of shadow predictions beating the rule on live precision, set `PREDICTIONS_SOURCE=model` on the API.
 
 ## Tech Stack
 
-- Python 3.12, FastAPI, psycopg 3, spaCy, VADER, Playwright
+- Python 3.12, FastAPI, psycopg 3, spaCy, scikit-learn, VADER, Playwright
 - PostgreSQL (Neon)
 - GitHub Actions, Render (deployment)
 - SonarCloud (quality)
