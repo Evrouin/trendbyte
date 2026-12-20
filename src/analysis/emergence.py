@@ -7,7 +7,10 @@ Built from `tech_daily_stats` only, for an approved tech on day D (all windows e
     b  = weekly baseline = discussion mentions in D-34..D-7 scaled to 7 days
          (28 days; fewer if the table does not reach back that far)
 
-    lift       = log2((r + A) / (b + A))                     smoothed log rate ratio
+    v_b, v_p   = total discussion mentions of all approved techs in the recent window divided
+                 by the same total over the baseline (weekly-scaled) / previous window
+    lift       = log2((r + A) / (b * v_b + A))               smoothed log ratio vs the baseline
+                                                             rescaled to today's total volume
     volume     = r / (r + K)                                 confidence in the ratio
     diversity  = 0.5 + 0.5 * min(n_sources, DIVERSITY_FULL) / DIVERSITY_FULL
     quality    = 0.5 + 0.5 * mean(score_pct_mean over the 7 days, weighted by mentions)
@@ -20,7 +23,11 @@ size does not matter; a tech going from ~0-1/day to several/day across sources h
 lift, enough volume and full diversity. If the table covers fewer than MIN_HISTORY_DAYS
 days before the recent window there is no baseline and nothing is scored.
 
-growth_pct = (r - p) / max(p, 1) * 100, clamped to +-999.
+growth_pct = (r - p * v_p) / max(p * v_p, 1) * 100, clamped to +-999.
+
+Rescaling by total volume makes the score share-of-voice based: if collection doubles across
+the board (a new collector, dedupe changes), every tech's lift stays ~0 instead of every tech
+looking like a breakout; only techs that outgrow the overall volume rank.
 
 Constants (see tests/test_emergence.py for the synthetic check):
     A=2        a baseline of 0 and 3 mentions/week give lift ~ log2(5/2) not infinity
@@ -147,11 +154,16 @@ def score_day(conn: psycopg.Connection[Any], day: date, top_k: int = 10) -> list
     aggs, names, baseline_days = _aggregate(conn, day)
     if baseline_days < MIN_HISTORY_DAYS:
         return []
+    total_recent = sum(a.recent for a in aggs.values())
+    total_baseline = sum(a.baseline for a in aggs.values()) * RECENT_DAYS / baseline_days
+    total_previous = sum(a.previous for a in aggs.values())
+    v_b = total_recent / total_baseline if total_baseline > 0 else 1.0
+    v_p = total_recent / total_previous if total_previous > 0 else 1.0
     ranked: list[tuple[float, int, str, int]] = []
     for tech_id, a in aggs.items():
         if a.recent < MIN_RECENT or a.active_days < MIN_ACTIVE_DAYS:
             continue
-        raw = _raw_score(a, a.baseline * RECENT_DAYS / baseline_days)
+        raw = _raw_score(a, a.baseline * RECENT_DAYS / baseline_days * v_b)
         if raw > 0:
             ranked.append((raw, a.recent, names[tech_id], tech_id))
     ranked.sort(key=lambda x: (-x[0], -x[1], x[2]))
@@ -160,7 +172,8 @@ def score_day(conn: psycopg.Connection[Any], day: date, top_k: int = 10) -> list
     rows: list[TrendRow] = []
     for raw, _, name, tech_id in top:
         a = aggs[tech_id]
-        growth = (a.recent - a.previous) / max(a.previous, 1) * 100
+        expected = a.previous * v_p
+        growth = (a.recent - expected) / max(expected, 1) * 100
         rows.append(
             Trend(
                 name=name,

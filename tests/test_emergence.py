@@ -120,13 +120,34 @@ def test_scores_bounded_and_sorted(conn: psycopg.Connection) -> None:
     assert len(score_day(conn, DAY, top_k=1)) == 1
 
 
-def test_growth_pct_is_real_week_over_week(conn: psycopg.Connection) -> None:
+def test_growth_pct_is_week_over_week_relative_to_total_volume(conn: psycopg.Connection) -> None:
     seed_world(conn)
     rows = {r.name: r for r in score_day(conn, DAY, top_k=50)}
-    # JavaScript: 7*56=392 recent vs 7*50=350 previous
-    assert rows["JavaScript"].growth_pct == pytest.approx(12.0)
-    # Rust: 31 recent vs 1 in D-13..D-7 (offset 12) -> +3100% clamped to 999
+    # JavaScript grew 12% (392 vs 350) while total volume grew ~11%, so it barely outgrew it
+    assert rows["JavaScript"].growth_pct == pytest.approx(0.7, abs=0.1)
+    # Rust: 31 recent vs 1 previous, far beyond the volume change -> clamped to 999
     assert rows["Rust"].growth_pct == 999.0
+
+
+def test_uniform_volume_jump_is_not_a_breakout(conn: psycopg.Connection) -> None:
+    """Collection doubling for every tech (new collector, dedupe change) ranks nobody."""
+    for off in range(0, 40):
+        scale = 2 if off < 7 else 1
+        put(conn, "Python", off, 60 * scale)
+        put(conn, "JavaScript", off, 30 * scale)
+        put(conn, "Rust", off, 6 * scale)
+    conn.commit()
+    assert score_day(conn, DAY, top_k=10) == []
+
+
+def test_tech_outgrowing_a_volume_jump_still_ranks(conn: psycopg.Connection) -> None:
+    for off in range(0, 40):
+        scale = 2 if off < 7 else 1
+        put(conn, "Python", off, 60 * scale)
+        put(conn, "JavaScript", off, 30 * scale)
+        put(conn, "Rust", off, (6 * 6) if off < 7 else 6)  # 6x while everything else 2x
+    conn.commit()
+    assert [r.name for r in score_day(conn, DAY, top_k=10)] == ["Rust"]
 
 
 def test_only_approved_techs(conn: psycopg.Connection) -> None:
