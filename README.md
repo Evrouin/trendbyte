@@ -39,14 +39,11 @@ src/
 ├── rendering/           HTML to PNG via Playwright + Jinja2
 ├── models/              Domain entities (dataclasses)
 ├── gateway.py           Database gateway (PostgreSQL)
-├── ner.py               spaCy NER + entity ruler
-├── stopwords.py         KNOWN_TECH whitelist
-├── normalizer.py        Name normalization + aliases
-├── display_names.py     Canonical display names (150+ entries)
-├── categorizer.py       DB-backed categorization
-├── config.py            Environment-based configuration
-├── migrate.py           Sequential SQL migration runner
-└── main.py              Pipeline orchestrator
+├── categorization/      NER, stopwords, normalizer, display names, categorizer
+├── content/             Weekly/daily content generation
+├── infra/               Config, logger, migration runner, circuit breaker
+├── pipeline/            Daily pipeline (main.py), weekly, cleanup, backfill
+└── repository/          Database access
 
 api/
 ├── __init__.py          FastAPI app (CORS, rate limiting, cache middleware)
@@ -136,9 +133,8 @@ python -m src.migrate            # Run migrations
 | Workflow | Schedule | Description |
 |----------|----------|-------------|
 | Daily | 2 PM UTC | Collect, analyze, score, predict |
-| Weekly | Sun 6 PM UTC | Aggregate weekly trends |
-| Cleanup | Sun 8 PM UTC | Auto data cleanup pipeline |
-| Training | Mon 12 PM UTC | Retrain ML predictor |
+| Weekly | Sun 6 PM UTC | Data cleanup (normalization, same-day duplicate removal), then generate weekly content (no posting) |
+| Training | Mon 12 PM UTC | Retrain models; uploads `models/` as a workflow artifact (30 days), no commits |
 | Dependency Scanning | On schedule | Check for vulnerable dependencies |
 | SonarCloud | On push | Code quality scan |
 
