@@ -39,3 +39,7 @@ Thumbs.db
 # Project
 output/
 docs/
+
+# model artifacts live in the model_registry table
+models/
+.coverage.*
