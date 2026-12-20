@@ -64,10 +64,10 @@ def collect_all(
 
 
 def _score_and_save(
-    mentions: list[Mention], scorer: TrendScorer, db: DatabaseGateway, dry_run: bool
+    mentions: list[Mention], scorer: TrendScorer, db: DatabaseGateway | None, dry_run: bool
 ) -> list:
     trends = scorer.score(mentions)
-    if not dry_run:
+    if not dry_run and db is not None:
         recent = db.get_recent_posts(days=3)
         trends = [t for t in trends if t.name not in recent]
     return trends
