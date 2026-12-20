@@ -1,0 +1,266 @@
+"""Feature/label matrix for the trend model, built only from `tech_daily_stats`.
+
+Unit: (tech, day t). Candidates are techs with at least one mention in t-6..t.
+Features at t use stats rows with day <= t. Days without a stats row count as zero,
+so stats must be built for the whole range (see daily_stats.backfill).
+
+Labels (horizon h, default 7):
+  A: mentions in t+1..t+h >= 2x mentions in t-h+1..t, and >= 3.
+  B: the tech is in the trends top 10 during t+1..t+h and was not during t-h+1..t.
+     Trends are matched to techs through approved aliases. B is -1 (unknown) if fewer
+     than 4 of the h future days or fewer than 4 of the h past days have any trends run.
+Rows whose label window extends past `end` are excluded.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, timedelta
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+import psycopg
+from psycopg.rows import tuple_row
+
+SOURCES = (
+    "arxiv",
+    "devto",
+    "github",
+    "github_trending",
+    "hackernews",
+    "lobsters",
+    "mastodon",
+    "reddit",
+    "stackoverflow",
+)
+HISTORY_DAYS = 28
+MIN_TREND_DAYS = 4
+TOP_N = 10
+
+FEATURE_NAMES: list[str] = [
+    "c1",
+    "c3",
+    "c7",
+    "c14",
+    "c28",
+    "frac7_28",
+    "g3",
+    "g7",
+    "nsrc7",
+    *[f"src7_{s}" for s in SOURCES],
+    "pct_mean7",
+    "pct_max7",
+    "max_stars28",
+    "sentiment_mean7",
+    "days_since_first",
+]
+
+FloatArray = npt.NDArray[np.float64]
+IntArray = npt.NDArray[np.int64]
+Keys = list[tuple[int, date]]
+
+
+def _cumsum(a: FloatArray) -> FloatArray:
+    out: FloatArray = np.concatenate([np.zeros((*a.shape[:-1], 1)), a.cumsum(-1)], axis=-1)
+    return out
+
+
+def _window(cs: FloatArray, j: int, lo: int, hi: int) -> FloatArray:
+    """Sum over day offsets [lo, hi] relative to day index j (clipped to the panel)."""
+    n = cs.shape[-1] - 1
+    left, right = min(max(j + lo, 0), n), min(max(j + hi + 1, 0), n)
+    out: FloatArray = cs[..., right] - cs[..., left]
+    return out
+
+
+class _Panel:
+    """Dense per-tech daily arrays over [first, last]."""
+
+    def __init__(self, first: date, last: date, tech_ids: list[int]) -> None:
+        self.first = first
+        self.n_days = (last - first).days + 1
+        self.tech_index = {t: i for i, t in enumerate(tech_ids)}
+        self.tech_of = dict(enumerate(tech_ids))
+        n = len(tech_ids)
+        self.count = np.zeros((n, self.n_days))
+        self.src = np.zeros((len(SOURCES), n, self.n_days))
+        self.pct_sum = np.zeros((n, self.n_days))
+        self.pct_max = np.zeros((n, self.n_days))
+        self.stars = np.zeros((n, self.n_days))
+        self.sent_sum = np.zeros((n, self.n_days))
+        self.sent_n = np.zeros((n, self.n_days))
+        self.first_seen = np.zeros(n, dtype=np.int64)
+        self._cs: dict[str, FloatArray] = {}
+
+    def day_index(self, d: date) -> int:
+        return (d - self.first).days
+
+    def cs(self, name: str) -> FloatArray:
+        if not self._cs:
+            self._cs = {
+                "count": _cumsum(self.count),
+                "pct_sum": _cumsum(self.pct_sum),
+                "sent_sum": _cumsum(self.sent_sum),
+                "sent_n": _cumsum(self.sent_n),
+                "src": _cumsum(self.src),
+            }
+        return self._cs[name]
+
+
+def _load_panel(conn: psycopg.Connection[Any], first: date, last: date) -> _Panel:
+    with conn.cursor(row_factory=tuple_row) as cur:
+        cur.execute(
+            "SELECT tech_id, day, mentions, per_source, score_pct_mean, score_pct_max, "
+            "max_stars, sentiment_mean, first_seen FROM tech_daily_stats "
+            "WHERE day BETWEEN %s AND %s ORDER BY tech_id, day",
+            (first, last),
+        )
+        rows = cur.fetchall()
+    panel = _Panel(first, last, sorted({r[0] for r in rows}))
+    src_index = {s: i for i, s in enumerate(SOURCES)}
+    for tech_id, day, mentions, per_source, pmean, pmax, stars, sent, first_seen in rows:
+        i, j = panel.tech_index[tech_id], panel.day_index(day)
+        panel.count[i, j] = mentions
+        for s, n in (per_source or {}).items():
+            if s in src_index:
+                panel.src[src_index[s], i, j] = n
+        panel.pct_sum[i, j] = (pmean or 0.0) * mentions
+        panel.pct_max[i, j] = pmax or 0.0
+        panel.stars[i, j] = stars or 0
+        if sent is not None:
+            panel.sent_sum[i, j] = sent
+            panel.sent_n[i, j] = 1
+        panel.first_seen[i] = (first_seen - first).days
+    return panel
+
+
+def _rolling_max(a: FloatArray, j: int, length: int) -> FloatArray:
+    out: FloatArray = a[:, max(j - length + 1, 0) : j + 1].max(axis=1)
+    return out
+
+
+def _candidates(panel: _Panel, j: int) -> IntArray:
+    c7 = _window(panel.cs("count"), j, -6, 0)
+    out: IntArray = np.where(c7 > 0)[0].astype(np.int64)
+    return out
+
+
+def _features(panel: _Panel, j: int, rows: IntArray) -> FloatArray:
+    cs = panel.cs("count")
+    c1, c3, c7 = (_window(cs, j, -k + 1, 0) for k in (1, 3, 7))
+    c14, c28 = _window(cs, j, -13, 0), _window(cs, j, -27, 0)
+    p7, p3 = _window(cs, j, -13, -7), _window(cs, j, -5, -3)
+    src7 = _window(panel.cs("src"), j, -6, 0)
+    sent_n = _window(panel.cs("sent_n"), j, -6, 0)
+    cols: list[FloatArray] = [
+        c1,
+        c3,
+        c7,
+        c14,
+        c28,
+        c7 / np.maximum(c28, 1),
+        (c3 + 1) / (p3 + 1),
+        (c7 + 1) / (p7 + 1),
+        (src7 > 0).sum(axis=0).astype(float),
+        *src7,
+        _window(panel.cs("pct_sum"), j, -6, 0) / np.maximum(c7, 1),
+        _rolling_max(panel.pct_max, j, 7),
+        _rolling_max(panel.stars, j, 28),
+        _window(panel.cs("sent_sum"), j, -6, 0) / np.maximum(sent_n, 1),
+        (j - panel.first_seen).astype(float),
+    ]
+    return np.stack([c[rows] for c in cols], axis=1)
+
+
+def _trend_top_days(
+    conn: psycopg.Connection[Any], first: date, last: date
+) -> tuple[dict[int, set[int]], set[int]]:
+    """({tech_id: day offsets in the top 10}, {day offsets with a trends run}); offsets from `first`."""
+    with conn.cursor(row_factory=tuple_row) as cur:
+        cur.execute(
+            "SELECT (t.calculated_at AT TIME ZONE 'UTC')::date, ta.tech_id, MAX(t.score) "
+            "FROM trends t "
+            "JOIN tech_aliases ta ON ta.alias = LOWER(t.name) AND ta.status = 'approved' "
+            "WHERE (t.calculated_at AT TIME ZONE 'UTC')::date BETWEEN %s AND %s "
+            "GROUP BY 1, 2",
+            (first, last),
+        )
+        per_day: dict[date, list[tuple[float, int]]] = defaultdict(list)
+        for d, tech_id, score in cur.fetchall():
+            per_day[d].append((score or 0.0, tech_id))
+        cur.execute(
+            "SELECT DISTINCT (calculated_at AT TIME ZONE 'UTC')::date FROM trends "
+            "WHERE (calculated_at AT TIME ZONE 'UTC')::date BETWEEN %s AND %s",
+            (first, last),
+        )
+        run_days = {(r[0] - first).days for r in cur.fetchall()}
+    top: dict[int, set[int]] = defaultdict(set)
+    for d, entries in per_day.items():
+        for _, tech_id in sorted(entries, reverse=True)[:TOP_N]:
+            top[tech_id].add((d - first).days)
+    return top, run_days
+
+
+def _flag_cumsum(days: set[int], n_days: int) -> FloatArray:
+    return _cumsum(np.isin(np.arange(n_days), list(days)).astype(float))
+
+
+def features_for_day(
+    conn: psycopg.Connection[Any], day: date
+) -> tuple[FloatArray, Keys, list[str]]:
+    """Features for scoring on `day` (no labels). Returns (X, keys, feature_names)."""
+    panel = _load_panel(conn, day - timedelta(days=HISTORY_DAYS - 1), day)
+    j = panel.day_index(day)
+    rows = _candidates(panel, j)
+    if not len(rows):
+        return np.zeros((0, len(FEATURE_NAMES))), [], list(FEATURE_NAMES)
+    keys = [(panel.tech_of[int(r)], day) for r in rows]
+    return _features(panel, j, rows), keys, list(FEATURE_NAMES)
+
+
+def build_dataset(
+    conn: psycopg.Connection[Any], start: date, end: date, horizon: int = 7
+) -> tuple[FloatArray, IntArray, IntArray, Keys, list[str]]:
+    """Return (X, y_A, y_B, keys, feature_names) for days start..end-horizon.
+
+    Rows are ordered by (day, tech_id). y_B is -1 where trends coverage is too thin.
+    """
+    first = start - timedelta(days=HISTORY_DAYS - 1)
+    panel = _load_panel(conn, first, end)
+    top, run_days = _trend_top_days(conn, first, end)
+    top_cs = {t: _flag_cumsum(days, panel.n_days) for t, days in top.items()}
+    run_cs = _flag_cumsum(run_days, panel.n_days)
+    cs = panel.cs("count")
+
+    xs: list[FloatArray] = []
+    ya: list[int] = []
+    yb: list[int] = []
+    keys: Keys = []
+    d = start
+    while d + timedelta(days=horizon) <= end:
+        j = panel.day_index(d)
+        rows = _candidates(panel, j)
+        if len(rows):
+            xs.append(_features(panel, j, rows))
+            past = _window(cs, j, -horizon + 1, 0)
+            fut = _window(cs, j, 1, horizon)
+            b_known = (
+                _window(run_cs, j, 1, horizon) >= MIN_TREND_DAYS
+                and _window(run_cs, j, -horizon + 1, 0) >= MIN_TREND_DAYS
+            )
+            for r in rows:
+                tech_id = panel.tech_of[int(r)]
+                ya.append(int(fut[r] >= 2 * past[r] and fut[r] >= 3))
+                if not b_known:
+                    yb.append(-1)
+                elif tech_id in top_cs:
+                    in_fut = _window(top_cs[tech_id], j, 1, horizon) > 0
+                    in_past = _window(top_cs[tech_id], j, -horizon + 1, 0) > 0
+                    yb.append(int(in_fut and not in_past))
+                else:
+                    yb.append(0)
+                keys.append((tech_id, d))
+        d += timedelta(days=1)
+    x = np.vstack(xs) if xs else np.zeros((0, len(FEATURE_NAMES)))
+    return x, np.array(ya, dtype=np.int64), np.array(yb, dtype=np.int64), keys, list(FEATURE_NAMES)
