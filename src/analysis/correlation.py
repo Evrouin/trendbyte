@@ -3,26 +3,21 @@
 from __future__ import annotations
 
 import numpy as np
-import psycopg
-from psycopg.rows import dict_row
 
-from src.infra.config import Config
+from src.infra.db_pool import sync_connection
 
 
 def find_correlations(min_correlation: float = 0.5, min_weeks: int = 4) -> list[dict]:
     """Find correlated tech pairs from weekly mention counts."""
-    config = Config.from_env()
-    conn = psycopg.connect(config.database_url, row_factory=dict_row)
-
-    rows = conn.execute(
-        "SELECT LOWER(name) as name, "
-        "DATE_TRUNC('week', collected_at) as week, "
-        "COUNT(*) as cnt "
-        "FROM mentions "
-        "GROUP BY LOWER(name), DATE_TRUNC('week', collected_at) "
-        "ORDER BY week"
-    ).fetchall()
-    conn.close()
+    with sync_connection() as conn:
+        rows = conn.execute(
+            "SELECT LOWER(name) as name, "
+            "DATE_TRUNC('week', collected_at) as week, "
+            "COUNT(*) as cnt "
+            "FROM mentions "
+            "GROUP BY LOWER(name), DATE_TRUNC('week', collected_at) "
+            "ORDER BY week"
+        ).fetchall()
 
     if not rows:
         return []
@@ -37,31 +32,36 @@ def find_correlations(min_correlation: float = 0.5, min_weeks: int = 4) -> list[
     for r in rows:
         matrix[week_idx[str(r["week"])], tech_idx[r["name"]]] = int(r["cnt"])
 
-    results: list[dict] = []
-    n_techs = len(techs)
+    return compute_correlations(matrix, techs, min_correlation, min_weeks)
 
-    for i in range(n_techs):
-        for j in range(i + 1, n_techs):
-            col_i = matrix[:, i]
-            col_j = matrix[:, j]
-            # Count co-occurring weeks (both non-zero)
-            co_mask = (col_i > 0) & (col_j > 0)
-            co_occurrences = int(co_mask.sum())
-            if co_occurrences < min_weeks:
-                continue
-            # Pearson correlation on weeks where both appear
-            if col_i.std() == 0 or col_j.std() == 0:
-                continue
-            corr = float(np.corrcoef(col_i, col_j)[0, 1])
-            if corr > min_correlation:
-                results.append(
-                    {
-                        "tech_a": techs[i],
-                        "tech_b": techs[j],
-                        "correlation": round(corr, 4),
-                        "co_occurrences": co_occurrences,
-                    }
-                )
 
+def compute_correlations(
+    matrix: np.ndarray, techs: list[str], min_correlation: float, min_weeks: int
+) -> list[dict]:
+    """Correlate every pair of columns (techs) of a weeks x techs count matrix.
+
+    Pearson is computed over all weeks. A pair needs at least ``min_weeks`` weeks
+    where both techs have mentions, and constant columns are skipped.
+    """
+    varying = np.flatnonzero(matrix.max(axis=0) != matrix.min(axis=0))
+    if len(varying) < 2:
+        return []
+    sub = matrix[:, varying]
+    present = (sub > 0).astype(np.float64)
+    co_counts = present.T @ present
+    corr = np.corrcoef(sub, rowvar=False)
+
+    eligible = (co_counts >= min_weeks) & (corr > min_correlation)
+    rows, cols = np.nonzero(np.triu(eligible, k=1))  # row-major: same order as nested loops
+
+    results = [
+        {
+            "tech_a": techs[varying[a]],
+            "tech_b": techs[varying[b]],
+            "correlation": round(float(corr[a, b]), 4),
+            "co_occurrences": int(co_counts[a, b]),
+        }
+        for a, b in zip(rows.tolist(), cols.tolist(), strict=True)
+    ]
     results.sort(key=lambda x: x["correlation"], reverse=True)
     return results

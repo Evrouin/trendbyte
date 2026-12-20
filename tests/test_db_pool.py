@@ -6,6 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from src.analysis.correlation import find_correlations
 from src.infra import db_pool
 from src.infra.db_pool import close_sync_pools, get_sync_pool, sync_connection
 
@@ -56,3 +57,11 @@ def test_default_url_comes_from_env(db_url: str, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("DATABASE_URL", db_url)
     monkeypatch.setenv("GITHUB_TOKEN", "dummy")
     assert get_sync_pool() is get_sync_pool(db_url)
+
+
+def test_find_correlations_uses_pool(db_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("GITHUB_TOKEN", "dummy")
+    assert find_correlations() == []
+    assert find_correlations() == []
+    assert get_sync_pool(db_url).get_stats()["connections_num"] == 1
