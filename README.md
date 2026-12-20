@@ -161,6 +161,8 @@ make audit          # pip-audit on requirements.txt
 make check          # lint + typecheck + test + audit
 ```
 
+CI (`.github/workflows/ci.yml`) runs the same checks on pushes to `main`/`develop` and pull requests to `main`: `ruff format --check`, `ruff check`, `mypy`, and `pytest` with the 70% coverage gate against a `postgres:16` service.
+
 Integration tests create and drop a throwaway database per test and refuse non-local URLs.
 
 ### Production rollout
