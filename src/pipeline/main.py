@@ -31,16 +31,35 @@ logger = Logger.get(__name__)
 
 
 def collect_all(
-    collectors: list[BaseCollector], breakers: dict[str, CircuitBreaker]
+    collectors: list[BaseCollector], breakers: dict[BaseCollector, CircuitBreaker]
 ) -> list[Mention]:
-    """Run all collectors and aggregate mentions."""
+    """Run all collectors and aggregate mentions.
+
+    Each collector has its own breaker (keyed by instance), so one failing source
+    never opens another's circuit.
+    """
     mentions: list[Mention] = []
     for collector in collectors:
-        result = breakers[collector.source_name].call(collector.collect)
-        if result:
+        name = collector.source_name
+        failed = False
+
+        def _collect(collector: BaseCollector = collector, name: str = name) -> list[Mention]:
+            nonlocal failed
+            try:
+                return collector.collect()
+            except Exception:
+                failed = True
+                logger.exception("Collector %s failed", name)
+                raise
+
+        result = breakers[collector].call(_collect)
+        if result is None and not failed:
+            logger.error("Collector %s skipped (circuit open)", name)
+        elif result:
             mentions.extend(result)
-        else:
-            logger.error("Collector skipped (circuit open or failed): %s", collector.source_name)
+            logger.info("Collected %d mentions from %s", len(result), name)
+        elif not failed:
+            logger.warning("Collected 0 mentions from %s", name)
     return mentions
 
 
@@ -101,7 +120,7 @@ def run(dry_run: bool = False) -> None:
 
     logger.info("Starting TrendByte pipeline (dry_run=%s)", dry_run)
 
-    breakers = {c.source_name: CircuitBreaker() for c in collectors}
+    breakers = {c: CircuitBreaker() for c in collectors}
     mentions = collect_all(collectors, breakers)
     logger.info("Total mentions: %d", len(mentions))
 
