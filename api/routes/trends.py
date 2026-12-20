@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, Path, Query
@@ -12,6 +14,21 @@ from src.repository import Trends
 
 router = APIRouter(tags=["trends"])
 
+CORRELATIONS_TTL = 3600
+_correlations: tuple[float, list[dict[str, Any]]] | None = None
+_correlations_lock = asyncio.Lock()
+
+
+async def correlations_cached() -> list[dict[str, Any]]:
+    """All correlated pairs, recomputed at most once per hour off the event loop."""
+    global _correlations
+    async with _correlations_lock:
+        if _correlations is None or time.time() - _correlations[0] > CORRELATIONS_TTL:
+            from src.analysis.correlation import find_correlations
+
+            _correlations = (time.time(), await asyncio.to_thread(find_correlations))
+        return _correlations[1]
+
 
 async def get_trends_repo(conn: AsyncConnection[dict[str, Any]] = Depends(get_db)) -> Trends:
     return Trends(conn)
@@ -20,9 +37,7 @@ async def get_trends_repo(conn: AsyncConnection[dict[str, Any]] = Depends(get_db
 @router.get("/correlations")
 @cached
 async def get_correlations() -> dict[str, Any]:
-    from src.analysis.correlation import find_correlations
-
-    pairs = find_correlations()[:20]
+    pairs = (await correlations_cached())[:20]
     return {"correlations": pairs, "count": len(pairs)}
 
 
@@ -127,13 +142,15 @@ async def get_trends_by_category(
 
 
 @router.get("/trends/{name}/lifecycle")
+@cached
 async def get_trend_lifecycle(name: str = Path(..., max_length=200)) -> dict[str, Any]:
     from src.analysis.lifecycle import predict_lifecycle
 
-    return predict_lifecycle(name)
+    return await asyncio.to_thread(predict_lifecycle, name)
 
 
 @router.get("/trends/{name}")
+@cached
 async def get_trend_detail(
     name: str = Path(..., max_length=200),
     granularity: str = Query("weekly", description="daily, weekly, or monthly"),
@@ -177,7 +194,7 @@ async def get_trend_detail(
     try:
         from src.analysis.lifecycle import predict_lifecycle
 
-        lifecycle = predict_lifecycle(name)
+        lifecycle = await asyncio.to_thread(predict_lifecycle, name)
     except Exception:
         pass
 
@@ -185,9 +202,7 @@ async def get_trend_detail(
 
     related_list = [{"name": to_display_name(r["name"]), "score": r["score"]} for r in related]
     try:
-        from src.analysis.correlation import find_correlations
-
-        correlated = find_correlations()
+        correlated = await correlations_cached()
         name_lower = name.lower()
         seen = {r["name"].lower() for r in related_list}
         for pair in correlated:
