@@ -1,0 +1,588 @@
+{
+ "default": [
+  {
+   "tech_a": "corr3",
+   "tech_b": "corr4",
+   "correlation": 0.9983,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr4",
+   "tech_b": "corr5",
+   "correlation": 0.9974,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr3",
+   "tech_b": "corr5",
+   "correlation": 0.9935,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "corr5",
+   "correlation": 0.9909,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "corr4",
+   "correlation": 0.9902,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "corr3",
+   "correlation": 0.9875,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "corr4",
+   "correlation": 0.9857,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "corr5",
+   "correlation": 0.9837,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "corr2",
+   "correlation": 0.9805,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "corr3",
+   "correlation": 0.9789,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "corr5",
+   "correlation": 0.9695,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "corr4",
+   "correlation": 0.9635,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "corr1",
+   "correlation": 0.9546,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "corr3",
+   "correlation": 0.9511,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "corr2",
+   "correlation": 0.942,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "rand2",
+   "correlation": 0.624,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr3",
+   "tech_b": "rand2",
+   "correlation": 0.5869,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr5",
+   "tech_b": "rand2",
+   "correlation": 0.5852,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr4",
+   "tech_b": "rand2",
+   "correlation": 0.5831,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "rand2",
+   "correlation": 0.577,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "rand2",
+   "correlation": 0.5627,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "rand0",
+   "tech_b": "rand3",
+   "correlation": 0.5175,
+   "co_occurrences": 7
+  }
+ ],
+ "low": [
+  {
+   "tech_a": "corr3",
+   "tech_b": "corr4",
+   "correlation": 0.9983,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr4",
+   "tech_b": "corr5",
+   "correlation": 0.9974,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr3",
+   "tech_b": "corr5",
+   "correlation": 0.9935,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "corr5",
+   "correlation": 0.9909,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "corr4",
+   "correlation": 0.9902,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "corr3",
+   "correlation": 0.9875,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "corr4",
+   "correlation": 0.9857,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "corr5",
+   "correlation": 0.9837,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "corr2",
+   "correlation": 0.9805,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "corr3",
+   "correlation": 0.9789,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "corr5",
+   "correlation": 0.9695,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "corr4",
+   "correlation": 0.9635,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "corr1",
+   "correlation": 0.9546,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "corr3",
+   "correlation": 0.9511,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "corr2",
+   "correlation": 0.942,
+   "co_occurrences": 10
+  },
+  {
+   "tech_a": "late",
+   "tech_b": "rare",
+   "correlation": 0.8303,
+   "co_occurrences": 2
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "rand2",
+   "correlation": 0.624,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr3",
+   "tech_b": "rand2",
+   "correlation": 0.5869,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr5",
+   "tech_b": "rand2",
+   "correlation": 0.5852,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr4",
+   "tech_b": "rand2",
+   "correlation": 0.5831,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "rand2",
+   "correlation": 0.577,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "rand2",
+   "correlation": 0.5627,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "rand0",
+   "tech_b": "rand3",
+   "correlation": 0.5175,
+   "co_occurrences": 7
+  },
+  {
+   "tech_a": "rand1",
+   "tech_b": "rare",
+   "correlation": 0.4901,
+   "co_occurrences": 2
+  },
+  {
+   "tech_a": "rand0",
+   "tech_b": "rand1",
+   "correlation": 0.4726,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "rand0",
+   "tech_b": "rare",
+   "correlation": 0.3889,
+   "co_occurrences": 2
+  },
+  {
+   "tech_a": "early",
+   "tech_b": "rand2",
+   "correlation": 0.3487,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "late",
+   "tech_b": "rand1",
+   "correlation": 0.2378,
+   "co_occurrences": 4
+  },
+  {
+   "tech_a": "late",
+   "tech_b": "rand0",
+   "correlation": 0.1698,
+   "co_occurrences": 4
+  },
+  {
+   "tech_a": "early",
+   "tech_b": "rand0",
+   "correlation": 0.1132,
+   "co_occurrences": 3
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "early",
+   "correlation": 0.1112,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "corr5",
+   "tech_b": "early",
+   "correlation": 0.0336,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "early",
+   "tech_b": "rand1",
+   "correlation": 0.0,
+   "co_occurrences": 4
+  },
+  {
+   "tech_a": "corr4",
+   "tech_b": "early",
+   "correlation": -0.0085,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "early",
+   "correlation": -0.019,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "corr3",
+   "tech_b": "early",
+   "correlation": -0.019,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "late",
+   "tech_b": "rand3",
+   "correlation": -0.0469,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "early",
+   "correlation": -0.0611,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "rand3",
+   "correlation": -0.1129,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "rand3",
+   "correlation": -0.1155,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr4",
+   "tech_b": "rand3",
+   "correlation": -0.1159,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "rand3",
+   "correlation": -0.1241,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr3",
+   "tech_b": "rand3",
+   "correlation": -0.1301,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "early",
+   "tech_b": "rand3",
+   "correlation": -0.1406,
+   "co_occurrences": 3
+  },
+  {
+   "tech_a": "corr5",
+   "tech_b": "rand3",
+   "correlation": -0.1433,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "rand3",
+   "tech_b": "rare",
+   "correlation": -0.1438,
+   "co_occurrences": 2
+  },
+  {
+   "tech_a": "rand2",
+   "tech_b": "rand3",
+   "correlation": -0.1518,
+   "co_occurrences": 6
+  },
+  {
+   "tech_a": "rand0",
+   "tech_b": "rand2",
+   "correlation": -0.2016,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "rand1",
+   "correlation": -0.2227,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "rand1",
+   "tech_b": "rand3",
+   "correlation": -0.2899,
+   "co_occurrences": 6
+  },
+  {
+   "tech_a": "rand1",
+   "tech_b": "rand2",
+   "correlation": -0.2926,
+   "co_occurrences": 7
+  },
+  {
+   "tech_a": "corr3",
+   "tech_b": "rand1",
+   "correlation": -0.3286,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr4",
+   "tech_b": "rand1",
+   "correlation": -0.3294,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "rand1",
+   "correlation": -0.3323,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr5",
+   "tech_b": "rand1",
+   "correlation": -0.3386,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "rand1",
+   "correlation": -0.34,
+   "co_occurrences": 8
+  },
+  {
+   "tech_a": "corr3",
+   "tech_b": "late",
+   "correlation": -0.3417,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "late",
+   "correlation": -0.3734,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "corr4",
+   "tech_b": "late",
+   "correlation": -0.3805,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "late",
+   "correlation": -0.3981,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "corr5",
+   "tech_b": "late",
+   "correlation": -0.43,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "corr3",
+   "tech_b": "rare",
+   "correlation": -0.4377,
+   "co_occurrences": 2
+  },
+  {
+   "tech_a": "late",
+   "tech_b": "rand2",
+   "correlation": -0.4483,
+   "co_occurrences": 3
+  },
+  {
+   "tech_a": "corr4",
+   "tech_b": "rare",
+   "correlation": -0.4802,
+   "co_occurrences": 2
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "rare",
+   "correlation": -0.488,
+   "co_occurrences": 2
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "rare",
+   "correlation": -0.5093,
+   "co_occurrences": 2
+  },
+  {
+   "tech_a": "corr5",
+   "tech_b": "rare",
+   "correlation": -0.5225,
+   "co_occurrences": 2
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "late",
+   "correlation": -0.5559,
+   "co_occurrences": 5
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "rand0",
+   "correlation": -0.5592,
+   "co_occurrences": 7
+  },
+  {
+   "tech_a": "corr1",
+   "tech_b": "rand0",
+   "correlation": -0.5721,
+   "co_occurrences": 7
+  },
+  {
+   "tech_a": "corr0",
+   "tech_b": "rare",
+   "correlation": -0.6001,
+   "co_occurrences": 2
+  },
+  {
+   "tech_a": "corr4",
+   "tech_b": "rand0",
+   "correlation": -0.6192,
+   "co_occurrences": 7
+  },
+  {
+   "tech_a": "corr3",
+   "tech_b": "rand0",
+   "correlation": -0.6217,
+   "co_occurrences": 7
+  },
+  {
+   "tech_a": "corr5",
+   "tech_b": "rand0",
+   "correlation": -0.6478,
+   "co_occurrences": 7
+  },
+  {
+   "tech_a": "corr2",
+   "tech_b": "rand0",
+   "correlation": -0.6695,
+   "co_occurrences": 7
+  }
+ ]
+}
