@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from typing import Any
 
 import psycopg
@@ -203,11 +204,16 @@ class TrainingPipeline:
 
 
 def train() -> None:
-    """Entry point for training."""
+    """Entry point for training. Exits non-zero if any sub-model fails."""
     config = Config.from_env()
-    pipeline = TrainingPipeline(config.database_url)
-    result = pipeline.run()
-    logger.info("Training result: %s", json.dumps(result))
+    errors: list[str] = []
+
+    try:
+        result = TrainingPipeline(config.database_url).run()
+        logger.info("Training result: %s", json.dumps(result))
+    except Exception as e:
+        logger.error("Predictor training failed: %s", e)
+        errors.append(f"predictor: {e}")
 
     try:
         from src.analysis.classifier import train as train_classifier
@@ -215,16 +221,21 @@ def train() -> None:
         train_classifier()
         logger.info("Category classifier trained successfully")
     except Exception as e:
-        logger.warning("Category classifier training failed: %s", e)
+        logger.error("Category classifier training failed: %s", e)
+        errors.append(f"classifier: {e}")
 
     try:
         from src.analysis.ner_trainer import NERTrainer
 
-        ner_trainer = NERTrainer(config.database_url)
-        ner_result = ner_trainer.train()
+        ner_result = NERTrainer(config.database_url).train()
         logger.info("NER training result: %s", json.dumps(ner_result))
     except Exception as e:
-        logger.warning("NER training failed: %s", e)
+        logger.error("NER training failed: %s", e)
+        errors.append(f"ner: {e}")
+
+    if errors:
+        logger.error("Training failed: %s", "; ".join(errors))
+        sys.exit(1)
 
 
 if __name__ == "__main__":
