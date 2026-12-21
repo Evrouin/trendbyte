@@ -10,6 +10,14 @@ A row for (tech, day) uses only mentions collected on or before the end of `day`
 - sentiment_mean: VADER compound on the description, averaged over non-neutral
   mentions; NULL when none are opinionated.
 - first_seen: earliest collection day of any linked mention up to `day`.
+
+Feed warm-up: a mention only counts for `day` when its feed is established. A feed
+registered in `feeds` with `started_at` later than `day - WARMUP_DAYS` is excluded
+everywhere above (counts, percentile window, first_seen), unless it was backfilled to
+at least that far (`backfilled_from <= day - WARMUP_DAYS`). Switching on a new feed
+therefore cannot move a tech's stats, and so not its features, emergence or labels,
+until the feed has run for 28 days. Mentions with no feed, or a feed that is not
+registered, always count; so do the `<source>:legacy` and `<source>:default` feeds.
 """
 
 from __future__ import annotations
@@ -31,7 +39,15 @@ from src.models import Mention
 logger = Logger.get(__name__)
 
 PERCENTILE_WINDOW_DAYS = 28
+WARMUP_DAYS = 28
 _DAY = "((m.collected_at AT TIME ZONE 'UTC')::date)"
+# Takes the day being built twice (started_at and backfilled_from comparisons).
+_FEED_JOIN = "LEFT JOIN feeds f ON f.feed = m.feed"
+_FEED_ESTABLISHED = (
+    "(f.feed IS NULL OR f.feed LIKE '%%:legacy' OR f.feed LIKE '%%:default' "
+    "OR (f.started_at AT TIME ZONE 'UTC')::date <= %s::date - " + str(WARMUP_DAYS) + " "
+    "OR f.backfilled_from <= %s::date - " + str(WARMUP_DAYS) + ")"
+)
 
 
 def _percentile(sorted_scores: list[float], score: float) -> float:
@@ -46,8 +62,9 @@ def build_day(conn: psycopg.Connection[Any], day: date) -> int:
     window_start = day - timedelta(days=PERCENTILE_WINDOW_DAYS - 1)
     with conn.cursor(row_factory=tuple_row) as cur:
         cur.execute(
-            f"SELECT m.source, m.score FROM mentions m WHERE {_DAY} BETWEEN %s AND %s",
-            (window_start, day),
+            f"SELECT m.source, m.score FROM mentions m {_FEED_JOIN} "
+            f"WHERE {_DAY} BETWEEN %s AND %s AND {_FEED_ESTABLISHED}",
+            (window_start, day, day, day),
         )
         by_source: dict[str, list[float]] = defaultdict(list)
         for source, score in cur.fetchall():
@@ -57,8 +74,9 @@ def build_day(conn: psycopg.Connection[Any], day: date) -> int:
 
         cur.execute(
             f"SELECT mt.tech_id, m.source, m.kind, m.score, m.stars, m.name, m.description "
-            f"FROM mention_tech mt JOIN mentions m ON m.id = mt.mention_id WHERE {_DAY} = %s",
-            (day,),
+            f"FROM mention_tech mt JOIN mentions m ON m.id = mt.mention_id {_FEED_JOIN} "
+            f"WHERE {_DAY} = %s AND {_FEED_ESTABLISHED}",
+            (day, day, day),
         )
         groups: dict[int, list[tuple[Any, ...]]] = defaultdict(list)
         for row in cur.fetchall():
@@ -66,9 +84,9 @@ def build_day(conn: psycopg.Connection[Any], day: date) -> int:
 
         cur.execute(
             f"SELECT mt.tech_id, MIN({_DAY}) FROM mention_tech mt "
-            f"JOIN mentions m ON m.id = mt.mention_id WHERE {_DAY} <= %s "
-            f"AND mt.tech_id = ANY(%s) GROUP BY mt.tech_id",
-            (day, list(groups)),
+            f"JOIN mentions m ON m.id = mt.mention_id {_FEED_JOIN} WHERE {_DAY} <= %s "
+            f"AND mt.tech_id = ANY(%s) AND {_FEED_ESTABLISHED} GROUP BY mt.tech_id",
+            (day, list(groups), day, day),
         )
         first_seen: dict[int, date] = dict(cur.fetchall())
 
