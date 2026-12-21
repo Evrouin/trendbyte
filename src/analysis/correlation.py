@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from src.features.daily_stats import feed_established
 from src.infra.db_pool import sync_connection
 
 
@@ -21,8 +22,10 @@ def find_correlations(min_correlation: float = 0.5, min_weeks: int = 4) -> list[
             "FROM mention_tech mt "
             "JOIN mentions m ON m.id = mt.mention_id "
             "JOIN tech_names tn ON tn.id = mt.tech_id "
+            "LEFT JOIN feeds f ON f.feed = m.feed "
             "WHERE EXISTS (SELECT 1 FROM tech_aliases ta "
             "WHERE ta.tech_id = tn.id AND ta.status = 'approved') "
+            "AND " + feed_established("((m.collected_at AT TIME ZONE 'UTC')::date)") + " "
             "GROUP BY LOWER(tn.canonical_name), DATE_TRUNC('week', m.collected_at) "
             "ORDER BY week"
         ).fetchall()

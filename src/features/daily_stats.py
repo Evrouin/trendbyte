@@ -43,11 +43,22 @@ WARMUP_DAYS = 28
 _DAY = "((m.collected_at AT TIME ZONE 'UTC')::date)"
 # Takes the day being built twice (started_at and backfilled_from comparisons).
 _FEED_JOIN = "LEFT JOIN feeds f ON f.feed = m.feed"
-_FEED_ESTABLISHED = (
-    "(f.feed IS NULL OR f.feed LIKE '%%:legacy' OR f.feed LIKE '%%:default' "
-    "OR (f.started_at AT TIME ZONE 'UTC')::date <= %s::date - " + str(WARMUP_DAYS) + " "
-    "OR f.backfilled_from <= %s::date - " + str(WARMUP_DAYS) + ")"
-)
+
+
+def feed_established(day_sql: str) -> str:
+    """SQL condition: the mention's feed (joined as `f`) counts on day `day_sql`.
+
+    Shared by every reader that should only see warmed-up data (stats, coverage,
+    correlations). Written for parameterised queries, so `%` is escaped as `%%`.
+    """
+    return (
+        "(f.feed IS NULL OR f.feed LIKE '%%:legacy' OR f.feed LIKE '%%:default' "
+        f"OR (f.started_at AT TIME ZONE 'UTC')::date <= {day_sql} - {WARMUP_DAYS} "
+        f"OR f.backfilled_from <= {day_sql} - {WARMUP_DAYS})"
+    )
+
+
+_FEED_ESTABLISHED = feed_established("%s::date")
 
 
 def _percentile(sorted_scores: list[float], score: float) -> float:

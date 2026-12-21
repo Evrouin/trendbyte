@@ -90,3 +90,27 @@ def test_default_output_pinned(seeded_url: str) -> None:
 
 def test_low_threshold_output_pinned(seeded_url: str) -> None:
     assert find_correlations(min_correlation=-1.0, min_weeks=2) == EXPECTED["low"]
+
+
+def test_mentions_from_warming_up_feeds_are_ignored(
+    db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Weekly counts use the same warm-up rule as daily stats, so a backfill adds no jump."""
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("GITHUB_TOKEN", "dummy")
+    rng = np.random.default_rng(7)
+    base = rng.integers(1, 6, size=10).tolist()
+    seed_counts(db_url, {"Alpha": base, "Beta": base})
+    assert find_correlations(min_correlation=0.9, min_weeks=4)
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "INSERT INTO feeds (feed, source, started_at) VALUES ('devto:tag:x', 'devto', %s)",
+            (MONDAY + timedelta(weeks=9),),
+        )
+        # Beta's mentions now come from a feed that started in week 9: all held out
+        conn.execute(
+            "UPDATE mentions SET feed = 'devto:tag:x' WHERE id IN (SELECT mt.mention_id "
+            "FROM mention_tech mt JOIN tech_names t ON t.id = mt.tech_id "
+            "WHERE t.canonical_name = 'Beta')"
+        )
+    assert find_correlations(min_correlation=0.9, min_weeks=4) == []

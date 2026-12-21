@@ -6,6 +6,7 @@ from typing import Any
 
 from psycopg import AsyncConnection
 
+from src.features.daily_stats import feed_established
 from src.score_version import CURRENT_SCORE_VERSION
 
 # A category needs at least this many technologies with a linked mention in the last 30 days
@@ -14,7 +15,10 @@ MIN_ACTIVE_TECHS_30D = 5
 # A category needs at least this many distinct linked mentions in the last 30 days.
 MIN_MENTIONS_30D = 50
 
-_SQL = """
+# Only mentions from warmed-up feeds count, the same data the trend scores use; otherwise a
+# freshly backfilled feed would mark a category sufficient before any trend can come from it.
+_SQL = (
+    """
 WITH techs AS (
     SELECT t.id, t.category_id FROM tech_names t
     WHERE t.category_status = 'approved'
@@ -25,7 +29,11 @@ linked AS (
     FROM techs t
     JOIN mention_tech mt ON mt.tech_id = t.id
     JOIN mentions m ON m.id = mt.mention_id
+    LEFT JOIN feeds f ON f.feed = m.feed
     WHERE m.kind = 'discussion' AND m.collected_at > NOW() - INTERVAL '30 days'
+      AND """
+    + feed_established("((m.collected_at AT TIME ZONE 'UTC')::date)")
+    + """
 ),
 mention_stats AS (
     SELECT category_id, COUNT(DISTINCT tech_id) AS active, COUNT(DISTINCT mention_id) AS mentions
@@ -54,6 +62,7 @@ LEFT JOIN mention_stats ms ON ms.category_id = c.id
 LEFT JOIN trend_stats trs ON trs.category_id = c.id
 ORDER BY c.name
 """
+)
 
 
 def _reason(active: int, mentions: int) -> str | None:

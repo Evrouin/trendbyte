@@ -136,3 +136,36 @@ def test_methodology_thresholds(db_url: str) -> None:
     assert "limited data" in block["explanation"]
     assert block["coverage"]["gaming"]["techs"] == 6
     assert {"score", "labels", "sources", "coverage", "review"} <= set(out)
+
+
+def test_mentions_from_warming_up_feeds_are_not_counted(db_url: str) -> None:
+    """A fresh backfill must not mark a category sufficient before scores can use it."""
+    _seed(db_url)
+    with psycopg.connect(db_url) as c:
+        c.execute("DELETE FROM feeds WHERE feed LIKE 'devto:tag:%%'")
+        c.execute(
+            "INSERT INTO feeds (feed, source, started_at, backfilled_from) VALUES "
+            "('devto:tag:security', 'devto', NOW(), NULL), "  # incomplete backfill: warming up
+            "('devto:tag:web3', 'devto', NOW(), (NOW() - INTERVAL '60 days')::date)"  # complete
+        )
+        sec = [
+            r[0]
+            for r in c.execute(
+                "SELECT id FROM tech_names WHERE canonical_name IN ('S1','S2')"
+            ).fetchall()
+        ]
+        for i in range(100):
+            _mention(c, [sec[i % 2]], 3)
+        c.execute(
+            "UPDATE mentions SET feed = 'devto:tag:security' WHERE id IN "
+            "(SELECT id FROM mentions ORDER BY id DESC LIMIT 100)"
+        )
+        # backfilled 60 days ago: a mention 3 days old is 57 days past it, so it counts
+        _mention(c, [sec[0]], 3)
+        c.execute(
+            "UPDATE mentions SET feed = 'devto:tag:web3' WHERE id = (SELECT MAX(id) FROM mentions)"
+        )
+        c.commit()
+    sec_cov = asyncio.run(_call(db_url, category_coverage))["security"]
+    assert sec_cov["mentions_30d"] == 3  # 2 seeded + 1 from the backfilled feed
+    assert sec_cov["sufficient"] is False
