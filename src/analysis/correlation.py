@@ -8,14 +8,22 @@ from src.infra.db_pool import sync_connection
 
 
 def find_correlations(min_correlation: float = 0.5, min_weeks: int = 4) -> list[dict]:
-    """Find correlated tech pairs from weekly mention counts."""
+    """Find correlated tech pairs from weekly mention counts of approved techs.
+
+    Counts come from `mention_tech` (the resolved tech of each mention), so junk names that
+    were never approved cannot appear and alias spellings are merged under the canonical name.
+    """
     with sync_connection() as conn:
         rows = conn.execute(
-            "SELECT LOWER(name) as name, "
-            "DATE_TRUNC('week', collected_at) as week, "
-            "COUNT(*) as cnt "
-            "FROM mentions "
-            "GROUP BY LOWER(name), DATE_TRUNC('week', collected_at) "
+            "SELECT LOWER(tn.canonical_name) AS name, "
+            "DATE_TRUNC('week', m.collected_at) AS week, "
+            "COUNT(DISTINCT m.id) AS cnt "
+            "FROM mention_tech mt "
+            "JOIN mentions m ON m.id = mt.mention_id "
+            "JOIN tech_names tn ON tn.id = mt.tech_id "
+            "WHERE EXISTS (SELECT 1 FROM tech_aliases ta "
+            "WHERE ta.tech_id = tn.id AND ta.status = 'approved') "
+            "GROUP BY LOWER(tn.canonical_name), DATE_TRUNC('week', m.collected_at) "
             "ORDER BY week"
         ).fetchall()
 

@@ -15,20 +15,42 @@ from src.analysis.correlation import find_correlations
 MONDAY = datetime(2024, 1, 1, 12, tzinfo=UTC)
 
 
-def seed_counts(url: str, counts: dict[str, list[int]]) -> None:
-    """Insert counts[name][w] mentions for each tech in week w."""
-    rows = []
-    for name, per_week in counts.items():
-        for w, n in enumerate(per_week):
-            rows.extend(
-                ("test", name, f"http://x/{i}", MONDAY + timedelta(weeks=w, hours=i))
-                for i in range(n)
-            )
+def seed_counts(url: str, counts: dict[str, list[int]], approved: bool = True) -> None:
+    """Insert counts[name][w] mentions for each tech in week w.
+
+    With `approved`, each name becomes a tech with an approved alias and its mentions are
+    linked in mention_tech (the input find_correlations reads). Otherwise the mentions are
+    raw rows of an unreviewed name.
+    """
     with psycopg.connect(url) as conn, conn.cursor() as cur:
-        cur.executemany(
-            "INSERT INTO mentions (source, name, url, collected_at) VALUES (%s,%s,%s,%s)",
-            rows,
-        )
+        for name, per_week in counts.items():
+            tech_id = None
+            if approved:
+                cur.execute(
+                    "INSERT INTO tech_names (canonical_name) VALUES (%s) RETURNING id", (name,)
+                )
+                row = cur.fetchone()
+                assert row
+                tech_id = row[0]
+                cur.execute(
+                    "INSERT INTO tech_aliases (tech_id, alias, status) VALUES (%s, %s, 'approved')",
+                    (tech_id, name.lower()),
+                )
+            for w, n in enumerate(per_week):
+                for i in range(n):
+                    cur.execute(
+                        "INSERT INTO mentions (source, name, url, collected_at) "
+                        "VALUES ('test', %s, %s, %s) RETURNING id",
+                        (name, f"http://x/{i}", MONDAY + timedelta(weeks=w, hours=i)),
+                    )
+                    mention = cur.fetchone()
+                    assert mention
+                    if tech_id is not None:
+                        cur.execute(
+                            "INSERT INTO mention_tech (mention_id, tech_id, extractor_version) "
+                            "VALUES (%s, %s, 'test')",
+                            (mention[0], tech_id),
+                        )
 
 
 def fixture_counts() -> dict[str, list[int]]:
@@ -51,6 +73,10 @@ def seeded_url(db_url: str, monkeypatch: pytest.MonkeyPatch) -> str:
     monkeypatch.setenv("DATABASE_URL", db_url)
     monkeypatch.setenv("GITHUB_TOKEN", "dummy")
     seed_counts(db_url, fixture_counts())
+    # Unreviewed junk that moves exactly like Corr0..Corr5 must never be reported.
+    seed_counts(
+        db_url, {"3rd": fixture_counts()["Corr0"], "week": fixture_counts()["Corr1"]}, False
+    )
     return db_url
 
 
