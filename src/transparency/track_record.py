@@ -2,26 +2,29 @@
 
 from __future__ import annotations
 
-import math
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from psycopg import AsyncConnection
 
 from src.catalog_sql import approved_name
+from src.ml.label_info import label_prevalence
 
 # The API stays free of numpy/sklearn, so these mirror src.ml.trend_model (a test keeps them equal).
 HORIZON = 7
 MODEL_NAME = "trend"
 RECENT_LIMIT = 30
 
+LABEL_VERSION = 2  # label B; rows labeled before it (label_version NULL) are not counted
+
 HIT_DEFINITION = (
-    f"A prediction made on day t is a hit when the technology's mentions in the {HORIZON} days "
-    f"after t (t+1 to t+{HORIZON}) are at least twice its mentions in the {HORIZON} days up to "
-    f"and including t, and there are at least 3 mentions in the later window. Mentions are the "
-    f"daily per-technology counts the pipeline stores. A prediction is resolved once those "
-    f"{HORIZON} days have passed and the counts exist; until then it is pending. Only approved "
-    f"technology names are counted."
+    f"A prediction made on day t is a hit when the technology enters the top 10 of the emergence "
+    f"trends on at least one of the {HORIZON} days after t (t+1 to t+{HORIZON}) and was not in "
+    f"that top 10 on any of the {HORIZON} days up to and including t. Technologies are matched "
+    f"to trends through approved names. A prediction is resolved once those {HORIZON} days have "
+    f"passed and at least 4 days in each window have trend data; until then it is pending. "
+    f"Only approved technology names are counted, and only outcomes judged by this definition "
+    f"(older outcomes judged by a mentions-doubling rule are excluded, see legacy_excluded)."
 )
 
 
@@ -31,19 +34,16 @@ def _ratio(num: float, den: float | None) -> float | None:
     return round(num / den, 4)
 
 
-def _prevalence(metrics: dict[str, Any] | None) -> float | None:
-    value = ((metrics or {}).get("A") or {}).get("prevalence")
-    if isinstance(value, int | float) and math.isfinite(value) and value > 0:
-        return float(value)
-    return None
-
-
 async def _trend_base_rate(conn: AsyncConnection[dict[str, Any]]) -> float | None:
     cur = await conn.execute(
         "SELECT metrics FROM model_registry WHERE name = %s AND is_active", (MODEL_NAME,)
     )
     row = await cur.fetchone()
-    return _prevalence(row["metrics"] if row else None)
+    metrics = row["metrics"] if row else None
+    # Outcomes are judged by label B, so a base rate of another label would mislead.
+    if not isinstance(metrics, dict) or metrics.get("label") != "B":
+        return None
+    return label_prevalence(metrics)
 
 
 async def build_track_record(
@@ -51,12 +51,13 @@ async def build_track_record(
 ) -> dict[str, Any]:
     now = now or datetime.now(UTC)
     since = now - timedelta(days=days)
+    resolved = f"p.label IS NOT NULL AND p.label_version = {LABEL_VERSION}"
     base = f"p.status = 'active' AND p.predicted_at >= %s AND {approved_name('p.name')}"
 
     cur = await conn.execute(
         "SELECT COALESCE(p.model_version, 'rule:rising_stars') AS model_version, "
         "COUNT(*) AS resolved, COUNT(*) FILTER (WHERE p.label = 1) AS hits "
-        f"FROM predictions p WHERE {base} AND p.label IS NOT NULL "
+        f"FROM predictions p WHERE {base} AND {resolved} "
         "GROUP BY 1 ORDER BY 1",
         (since,),
     )
@@ -65,7 +66,7 @@ async def build_track_record(
         "SELECT COALESCE(p.model_version, 'rule:rising_stars') AS model_version, "
         "(date_trunc('week', p.predicted_at AT TIME ZONE 'UTC'))::date AS week, "
         "COUNT(*) AS resolved, COUNT(*) FILTER (WHERE p.label = 1) AS hits "
-        f"FROM predictions p WHERE {base} AND p.label IS NOT NULL "
+        f"FROM predictions p WHERE {base} AND {resolved} "
         "GROUP BY 1, 2 ORDER BY 1, 2",
         (since,),
     )
@@ -84,9 +85,15 @@ async def build_track_record(
     )
     pending = (await cur.fetchone() or {"n": 0})["n"]
     cur = await conn.execute(
+        f"SELECT COUNT(*) AS n FROM predictions p WHERE {base} AND p.label IS NOT NULL "
+        "AND p.label_version IS NULL",
+        (since,),
+    )
+    legacy = (await cur.fetchone() or {"n": 0})["n"]
+    cur = await conn.execute(
         "SELECT p.name, COALESCE(p.model_version, 'rule:rising_stars') AS model_version, "
         "p.confidence, p.predicted_at, p.outcome, p.label "
-        f"FROM predictions p WHERE {base} AND p.label IS NOT NULL "
+        f"FROM predictions p WHERE {base} AND {resolved} "
         "ORDER BY p.predicted_at DESC, p.id DESC LIMIT %s",
         (since, RECENT_LIMIT),
     )
@@ -128,5 +135,6 @@ async def build_track_record(
         "models": models,
         "recent": recent,
         "pending": pending,
+        "legacy_excluded": legacy,
         "definition": HIT_DEFINITION,
     }

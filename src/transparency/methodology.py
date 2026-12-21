@@ -31,7 +31,7 @@ REVIEW_PROCESS = (
     "aliases (the spellings that map a mention to a technology)."
 )
 
-# Metrics shown per model. Trend metrics are read from its held-out test result (key 'A').
+# Metrics shown per model. Trend metrics are read from its held-out test result (under the label the model was trained on).
 _SELECTED: dict[str, tuple[str, ...]] = {
     "trend": ("pr_auc", "precision_at_10", "roc_auc", "prevalence"),
     "category": ("macro_f1",),
@@ -54,7 +54,7 @@ def _pick(source: Any, keys: tuple[str, ...]) -> dict[str, float | None]:
 
 def select_metrics(name: str, metrics: dict[str, Any] | None) -> dict[str, float | None]:
     metrics = metrics or {}
-    source = metrics.get("A") if name == "trend" else metrics
+    source = metrics.get(metrics.get("label") or "A") if name == "trend" else metrics
     return _pick(source, _SELECTED.get(name, ()))
 
 
@@ -99,15 +99,17 @@ def label_definitions() -> dict[str, Any]:
         "horizon_days": HORIZON,
         "hit": HIT_DEFINITION,
         "trend_model_labels": {
-            "A": (
-                f"Mentions in the next {HORIZON} days are at least twice the mentions in the "
-                f"last {HORIZON} days, and at least 3. The trend model is trained and "
-                f"scored on this label."
-            ),
             "B": (
                 f"The technology enters the top 10 of the emergence trends in the next "
                 f"{HORIZON} days after not being there in the last {HORIZON} days. It is "
-                f"unknown when too few days have trend data."
+                f"unknown, and left out of training and scoring, when fewer than 4 days in "
+                f"either window have trend data. The trend model is trained and scored on this "
+                f"label, and its track record uses the same definition."
+            ),
+            "A": (
+                f"Mentions in the next {HORIZON} days are at least twice the mentions in the "
+                f"last {HORIZON} days, and at least 3. Older trend models were trained on this "
+                f"label; it is still reported as secondary information."
             ),
         },
     }
@@ -138,7 +140,9 @@ async def build_methodology(
     trend_metrics = next((r["metrics"] or {} for r in registry if r["name"] == "trend"), {})
     baselines = {
         name: _pick(values, _BASELINE_KEYS)
-        for name, values in (trend_metrics.get("baselines_A") or {}).items()
+        for name, values in (
+            trend_metrics.get(f"baselines_{trend_metrics.get('label') or 'A'}") or {}
+        ).items()
     }
 
     cur = await conn.execute(

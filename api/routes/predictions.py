@@ -29,17 +29,23 @@ def predictions_source() -> str:
     )
 
 
+def _model_reasons(p: dict[str, Any]) -> list[str]:
+    """Reasons stored when the prediction was written; the feature template when none."""
+    stored = p.get("reasons")
+    if isinstance(stored, list) and stored:
+        return [str(r) for r in stored]
+    return reasons_from_features(p.get("features"))
+
+
 def _explain(p: dict[str, Any], rank: int, base_rate: float | None) -> dict[str, Any]:
     """Old fields unchanged, plus explanation fields. Raw `features` are not exposed."""
     version = p.get("model_version")
     is_model = isinstance(version, str) and version.startswith("trend:")
-    row = {k: v for k, v in p.items() if k not in ("features", "model_version")}
+    row = {k: v for k, v in p.items() if k not in ("features", "model_version", "reasons")}
     row.update(
         source="model" if is_model else "rule",
         model_version=version,
-        reasons=reasons_from_features(p.get("features"))
-        if is_model
-        else reasons_from_signals(p.get("signals")),
+        reasons=_model_reasons(p) if is_model else reasons_from_signals(p.get("signals")),
         confidence_label=confidence_label(p["confidence"], base_rate, is_model=is_model),
         rank=rank,
     )

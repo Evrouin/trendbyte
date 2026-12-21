@@ -89,6 +89,76 @@ def reasons_from_features(features: Mapping[str, Any] | None) -> list[str]:
     return [text for _, text in scored[:MAX_REASONS]]
 
 
+# Reasons from a linear model's own contributions (coef * transformed value, in logit units).
+MIN_CONTRIBUTION = 0.05
+MAX_MODEL_REASONS = 3
+MIN_SUPPORTED_GROWTH = 1.25  # g3 / g7 must show at least +25% to say "up"
+MIN_FRACTION_THIS_WEEK = 0.5
+MIN_ABOVE_AVERAGE_PCT = 0.6
+SOURCE_LABELS = {
+    "arxiv": "arXiv",
+    "devto": "DEV",
+    "github": "GitHub",
+    "github_trending": "GitHub Trending",
+    "hackernews": "Hacker News",
+    "lobsters": "Lobsters",
+    "mastodon": "Mastodon",
+    "reddit": "Reddit",
+    "stackoverflow": "Stack Overflow",
+}
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _feature_reason(name: str, f: Mapping[str, Any]) -> str | None:
+    """Plain-language text for one feature, or None when its raw value does not support it."""
+    v = _num(f, name)
+    if name == "c7" and v >= 1:
+        return f"{_plural(int(v), 'mention', 'mentions')} this week"
+    if name == "nsrc7" and v >= MIN_SOURCES:
+        return f"Discussed on {int(v)} sources this week"
+    if name in ("g3", "g7") and v >= MIN_SUPPORTED_GROWTH:
+        span = "the last 3 days" if name == "g3" else "the last week"
+        return f"Mentions up {round((v - 1) * 100)}% in {span}"
+    if name == "frac7_28" and v >= MIN_FRACTION_THIS_WEEK and _num(f, "c28") > 0:
+        return "Most of its last-month mentions came this week"
+    if name == "pct_mean7" and v >= MIN_ABOVE_AVERAGE_PCT and _num(f, "c7") > 0:
+        return "Its posts get above-average engagement"
+    if name == "days_since_first" and f.get(name) is not None and v >= 0:
+        return f"First seen {_days(int(v))} ago"
+    if name == "max_stars28" and v >= 1:
+        return f"Repo with {int(v):,} stars"
+    if name.startswith("src7_") and v >= 1 and name[5:] in SOURCE_LABELS:
+        return f"Active on {SOURCE_LABELS[name[5:]]}"
+    return None
+
+
+def reasons_from_contributions(
+    features: Mapping[str, Any] | None, contributions: Mapping[str, float]
+) -> list[str]:
+    """Up to 3 reasons from the features that pushed the model's score up the most.
+
+    `contributions` maps feature name to coef * transformed value. Only contributions above
+    MIN_CONTRIBUTION count, and a feature the template cannot state truthfully from its raw
+    value is skipped (the next one takes its place).
+    """
+    if not features:
+        return []
+    ranked = sorted(
+        ((c, n) for n, c in contributions.items() if c > MIN_CONTRIBUTION), reverse=True
+    )
+    out: list[str] = []
+    for _, name in ranked:
+        text = _feature_reason(name, features)
+        if text is not None and text not in out:
+            out.append(text)
+        if len(out) == MAX_MODEL_REASONS:
+            break
+    return out
+
+
 _SPIKE = re.compile(r"^spike_(\d+)%?$")
 _MULTI = re.compile(r"^multi_source_(\d+)$")
 

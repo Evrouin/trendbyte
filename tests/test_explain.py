@@ -152,19 +152,36 @@ def test_model_mode_response_with_registry(db_url: str) -> None:
     assert sorted(p["rank"] for p in out["predictions"]) == [1, 2]
 
 
+def test_model_mode_prefers_stored_reasons_and_label_b_base_rate(db_url: str) -> None:
+    _seed_preds(db_url)
+    with psycopg.connect(db_url) as c:
+        c.execute(
+            "UPDATE predictions SET reasons = %s WHERE name = 'Go'",
+            (Jsonb(["9 mentions this week"]),),
+        )
+        c.execute(
+            "INSERT INTO model_registry (name, version, metrics, params, artifact, "
+            "artifact_format, is_active) VALUES ('trend', 1, %s, '{}', %s, 'npz', TRUE)",
+            (Jsonb({"label": "B", "A": {"prevalence": 0.5}, "B": {"prevalence": 0.06}}), b"x"),
+        )
+        c.commit()
+    out = asyncio.run(_serve(db_url, "model"))
+    by = {p["name"]: p for p in out["predictions"]}
+    assert out["base_rate"] == 0.06
+    assert by["Go"]["reasons"] == ["9 mentions this week"] and "reasons" in by["Go"]
+    assert by["Go"]["confidence_label"] == "high"
+
+
 def test_model_mode_without_active_model(db_url: str) -> None:
     _seed_preds(db_url)
     _seed_model(db_url, active=False)
     out = asyncio.run(_serve(db_url, "model"))
-    assert out["base_rate"] is None
-    assert {p["name"]: p["confidence_label"] for p in out["predictions"]} == {
-        "Go": "high",
-        "Python": "low",
-    }
+    assert out["base_rate"] is None and out["predictions"] == []  # no active model, no batch
 
 
 def test_ranks_follow_filtered_list(db_url: str) -> None:
     _seed_preds(db_url)
+    _seed_model(db_url)
     out = asyncio.run(_serve(db_url, "model", min_confidence=0.1))
     assert [(p["name"], p["rank"]) for p in out["predictions"]] == [("Go", 1)]
 
@@ -172,3 +189,31 @@ def test_ranks_follow_filtered_list(db_url: str) -> None:
 def test_empty_result(db_url: str) -> None:
     out = asyncio.run(_serve(db_url, "rule"))
     assert out == {"predictions": [], "count": 0, "base_rate": None, "as_of": None}
+
+
+def test_reasons_from_contributions_only_state_supported_facts() -> None:
+    from src.ml.explain import reasons_from_contributions
+
+    feats = {
+        "c7": 8, "c28": 10, "nsrc7": 3, "g3": 1.0, "frac7_28": 0.8,
+        "pct_mean7": 0.4, "days_since_first": 12, "src7_reddit": 2, "src7_arxiv": 0,
+    }  # fmt: skip
+    contribs = {
+        "g3": 0.9,  # large but g3 <= 1: must not claim growth
+        "c7": 0.8,
+        "pct_mean7": 0.7,  # engagement below average: must not claim it
+        "src7_arxiv": 0.6,  # zero mentions there: must not claim it
+        "nsrc7": 0.5,
+        "src7_reddit": 0.4,
+        "frac7_28": 0.3,
+        "days_since_first": 0.01,  # below threshold
+    }
+    assert reasons_from_contributions(feats, contribs) == [
+        "8 mentions this week",
+        "Discussed on 3 sources this week",
+        "Active on Reddit",
+    ]
+    assert reasons_from_contributions(feats, {"c7": -1.0}) == []
+    assert reasons_from_contributions(None, contribs) == []
+    up = reasons_from_contributions({"g3": 2.5, "c7": 1}, {"g3": 1.0, "c7": 0.5})
+    assert up == ["Mentions up 150% in the last 3 days", "1 mention this week"]
