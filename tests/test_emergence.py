@@ -310,7 +310,12 @@ def test_detail_endpoint_junk_not_found(db_url: str, monkeypatch: pytest.MonkeyP
                 name="House", granularity="weekly", repo=Trends(c), conn=c
             )
 
-    assert asyncio.run(run()) == {"error": "Trend not found"}
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(run())
+    assert exc.value.status_code == 404
+    assert exc.value.detail == "Trend not found"
 
 
 def test_migration_024_is_idempotent(db_url: str) -> None:

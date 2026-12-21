@@ -4,7 +4,7 @@ import asyncio
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from psycopg import AsyncConnection
 
 from api.cache import cached
@@ -215,7 +215,7 @@ async def get_trend_detail(
     ).fetchall()
 
     if not current:
-        return {"error": "Trend not found"}
+        raise HTTPException(status_code=404, detail="Trend not found")
 
     lifecycle: dict[str, Any] = {}
     try:
