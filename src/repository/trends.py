@@ -31,7 +31,8 @@ class Trends:
     async def get_by_name(self, name: str) -> dict[str, Any] | None:
         row = await (
             await self._conn.execute(
-                "SELECT name, mentions, score, growth_pct, sources, top_url, calculated_at "
+                "SELECT name, mentions, score, growth_pct, sources, top_url, calculated_at, "
+                "score_version, details "
                 "FROM trends WHERE LOWER(name) = LOWER(%s) AND score_version = %s "
                 "AND " + approved_name("name") + " "
                 "ORDER BY calculated_at DESC LIMIT 1",
@@ -41,7 +42,8 @@ class Trends:
         if not row:
             row = await (
                 await self._conn.execute(
-                    "SELECT name, mentions, score, growth_pct, sources, top_url, calculated_at "
+                    "SELECT name, mentions, score, growth_pct, sources, top_url, calculated_at, "
+                    "score_version, details "
                     "FROM trends WHERE LOWER(REPLACE(REPLACE(REPLACE(REPLACE(name, '#', 'sharp'), '++', 'plusplus'), '.', '-'), ' ', '-')) = LOWER(%s) "
                     "AND score_version = %s AND " + approved_name("name") + " "
                     "ORDER BY calculated_at DESC LIMIT 1",

@@ -347,3 +347,139 @@ def test_pipeline_saves_current_version_once_per_day(
     rows = conn.execute("SELECT name, score_version FROM trends").fetchall()
     assert len(rows) == len(first)
     assert {r[1] for r in rows} == {CURRENT_SCORE_VERSION}
+
+
+def test_details_recompute_the_score(conn: psycopg.Connection) -> None:
+    import math
+
+    from src.analysis.emergence import DIVERSITY_FULL, SCALE, SMOOTHING, VOLUME_HALF
+
+    seed_world(conn)
+    rows = score_day(conn, DAY, top_k=50)
+    assert rows
+    for t in rows:
+        d = t.details
+        assert d is not None
+        assert d["recent_mentions"] == t.mentions
+        assert d["sources"] == t.sources
+        assert d["expected_weekly"] == pytest.approx(d["baseline_weekly"] * d["volume_factor"])
+        lift = math.log2((d["recent_mentions"] + SMOOTHING) / (d["expected_weekly"] + SMOOTHING))
+        volume = d["recent_mentions"] / (d["recent_mentions"] + VOLUME_HALF)
+        diversity = 0.5 + 0.5 * min(len(d["sources"]), DIVERSITY_FULL) / DIVERSITY_FULL
+        raw = max(lift, 0) * volume * diversity * d["quality"]
+        assert raw == pytest.approx(d["raw"])
+        assert round(100 * (1 - math.exp(-raw / SCALE)), 1) == t.score
+        assert d["lift"] == pytest.approx(lift)
+        assert d["volume_weight"] == pytest.approx(volume)
+        assert d["diversity"] == pytest.approx(diversity)
+        assert d["active_days"] >= 2
+        json.dumps(d)
+
+
+def test_backfill_and_gateway_persist_details(conn: psycopg.Connection, db_url: str) -> None:
+    from src.gateway import DatabaseGateway
+    from src.models import Trend
+
+    seed_world(conn)
+    backfill(conn, DAY, DAY)
+    conn.commit()
+    rows = conn.execute("SELECT name, details FROM trends").fetchall()
+    assert rows and all(r[1]["recent_mentions"] >= 5 for r in rows)
+    expected = {t.name: t.details for t in score_day(conn, DAY)}
+    for name, details in rows:
+        assert details["raw"] == pytest.approx(expected[name]["raw"])
+    db = DatabaseGateway(db_url)
+    db.save_trends([Trend("A", 1, 1.0, 1.0), Trend("B", 1, 1.0, 1.0, details={"raw": 1.5})])
+    got = dict(conn.execute("SELECT name, details FROM trends WHERE name IN ('A','B')").fetchall())
+    assert got == {"A": None, "B": {"raw": 1.5}}
+
+
+def test_backfill_many_days_is_fast(conn: psycopg.Connection) -> None:
+    import time
+
+    seed_world(conn)
+    t0 = time.perf_counter()
+    n = backfill(conn, DAY - timedelta(days=59), DAY)
+    elapsed = time.perf_counter() - t0
+    assert n > 0
+    assert elapsed < 30
+    assert backfill(conn, DAY - timedelta(days=59), DAY) == n
+
+
+def test_migration_025_is_idempotent(db_url: str) -> None:
+    from src.infra.migrate import migration_files
+
+    path = next(f for f in migration_files() if f.name.startswith("025_"))
+    with psycopg.connect(db_url) as c:
+        c.execute(path.read_text())
+        c.execute(path.read_text())
+        c.execute("INSERT INTO trends (name) VALUES ('x')")
+        row = c.execute("SELECT details FROM trends").fetchone()
+    assert row == (None,)
+
+
+def test_explain_breakdown() -> None:
+    from api.routes.trends import explain_breakdown
+
+    full = {"recent_mentions": 52, "expected_weekly": 7.6, "sources": ["a", "b", "c"]}
+    assert (
+        explain_breakdown(full)
+        == "52 mentions this week vs about 8 expected; discussed on 3 sources."
+    )
+    assert explain_breakdown({"recent_mentions": 6, "expected_weekly": 0.1, "sources": ["a"]}) == (
+        "6 mentions this week vs fewer than 1 expected; discussed on 1 source."
+    )
+    assert explain_breakdown({"sources": ["a", "b"]}) == "discussed on 2 sources."
+    assert explain_breakdown({}) is None
+    assert explain_breakdown(None) is None
+
+
+def _detail(db_url: str, name: str) -> dict:
+    import asyncio
+
+    from api.cache import _cache
+    from api.routes import trends as routes
+
+    async def run() -> dict:
+        _cache.clear()
+        async with await psycopg.AsyncConnection.connect(
+            db_url, row_factory=psycopg.rows.dict_row
+        ) as c:
+            return await routes.get_trend_detail(
+                name=name, granularity="weekly", repo=Trends(c), conn=c
+            )
+
+    return asyncio.run(run())
+
+
+def test_detail_returns_breakdown_and_explanation(
+    db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from api.routes import trends as routes
+
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setattr(routes, "_correlations", None, raising=False)
+    details = {"recent_mentions": 52, "expected_weekly": 7.6, "sources": ["a", "b", "c"]}
+    with psycopg.connect(db_url) as c:
+        c.execute(
+            "INSERT INTO trends (name, mentions, score, score_version, details, calculated_at) "
+            "VALUES ('Python', 40, 10, 2, NULL, NOW() - interval '1 day')"
+        )
+        c.execute(
+            "INSERT INTO trends (name, mentions, score, score_version, details) "
+            "VALUES ('Python', 52, 50, 2, %s::jsonb)",
+            (json.dumps(details),),
+        )
+        c.execute(
+            "INSERT INTO trends (name, mentions, score, score_version) VALUES ('Rust', 5, 5, 2)"
+        )
+        c.commit()
+    out = _detail(db_url, "python")
+    assert out["breakdown"] == details
+    assert (
+        out["explanation"] == "52 mentions this week vs about 8 expected; discussed on 3 sources."
+    )
+    assert out["trend"]["score_version"] == CURRENT_SCORE_VERSION
+    assert "details" not in out["trend"]
+    old = _detail(db_url, "rust")
+    assert old["breakdown"] is None and old["explanation"] is None

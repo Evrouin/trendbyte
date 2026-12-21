@@ -152,6 +152,29 @@ async def get_trend_lifecycle(name: str = Path(..., max_length=200)) -> dict[str
     return await asyncio.to_thread(predict_lifecycle, name)
 
 
+def explain_breakdown(details: dict[str, Any] | None) -> str | None:
+    """One plain-language sentence from stored score components; uses only what is present."""
+    if not details:
+        return None
+    parts: list[str] = []
+    recent = details.get("recent_mentions")
+    expected = details.get("expected_weekly")
+    if recent is not None:
+        unit = "mention" if recent == 1 else "mentions"
+        text = f"{recent} {unit} this week"
+        if expected is not None:
+            text += (
+                " vs fewer than 1 expected"
+                if expected < 0.5
+                else f" vs about {round(expected)} expected"
+            )
+        parts.append(text)
+    sources = details.get("sources")
+    if sources:
+        parts.append(f"discussed on {len(sources)} source{'s' if len(sources) != 1 else ''}")
+    return "; ".join(parts) + "." if parts else None
+
+
 @router.get("/trends/{name}")
 @cached
 async def get_trend_detail(
@@ -221,8 +244,13 @@ async def get_trend_detail(
     except Exception:
         pass
 
+    breakdown = current.get("details")
+    trend = {k: v for k, v in current.items() if k != "details"}
+
     return {
-        "trend": current,
+        "trend": trend,
+        "breakdown": breakdown,
+        "explanation": explain_breakdown(breakdown),
         "history": history,
         "posts": [dict(r) for r in posts],
         "related": related_list,
