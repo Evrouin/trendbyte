@@ -138,6 +138,7 @@ python -m src.pipeline.health_check                # Data and model health (exit
 | TRUSTED_PROXY_HOPS | No | Number of proxies that append to `X-Forwarded-For`, default `1` (Render). `0` ignores the header |
 | RATE_LIMIT_ENABLED | No | `true` to enforce rate limits; off by default until client IPs are verified in production |
 | CLIENT_IP_HEADER | No | Header carrying the visitor IP from the CDN, default `CF-Connecting-IP` (Cloudflare). Empty disables it |
+| ORIGIN_SECRET | No | When set, every request except `/health` must carry `X-Origin-Secret` with this value (added by a Cloudflare Transform Rule), otherwise `403`. Also makes `CLIENT_IP_HEADER` trusted only on requests that carry it |
 | HMAC_SECRET_PREVIOUS | No | Previous signing secret, accepted alongside `HMAC_SECRET` only while rotating; remove afterwards |
 | ADMIN_TOKEN | No | Enables the review admin at `/admin`. Unset: every `/admin` route is a 404 |
 | RATE_LIMIT_ADMIN | No | Per-client limit for `/admin` routes, default `30/minute` (applies when `RATE_LIMIT_ENABLED=true`) |
@@ -177,11 +178,41 @@ Content-Type: application/json
 Client IP resolution, in order:
 
 1. Valid HMAC signature plus a syntactically valid `X-Client-IP` header: that IP. A server-side proxy (the Nuxt dashboard server) must sign each request and forward the end user's IP in `X-Client-IP`; otherwise all users share the proxy's budget. The header is ignored on unsigned requests.
-2. `CLIENT_IP_HEADER` (default `CF-Connecting-IP`). The API is served through Cloudflare, which sets this header to the visitor's IP; behind Cloudflare the right-most `X-Forwarded-For` entry is a Cloudflare edge shared by many visitors. A caller that reaches the Render origin directly can set this header, so restrict the origin to Cloudflare.
+2. `CLIENT_IP_HEADER` (default `CF-Connecting-IP`). The API is served through Cloudflare, which sets this header to the visitor's IP; behind Cloudflare the right-most `X-Forwarded-For` entry is a Cloudflare edge shared by many visitors. A caller that reaches the Render origin directly can set this header, so with `ORIGIN_SECRET` set the header is used only on requests that carry the origin secret (see below); otherwise it falls through to step 3.
 3. `X-Forwarded-For`, counting from the right: the `TRUSTED_PROXY_HOPS`-th entry from the end. Left entries are supplied by the caller and can be spoofed, so they are never used.
 4. The socket peer address, then `unknown`.
 
+### Observability
+
+- At startup one INFO line shows the effective settings (booleans only for anything secret):
+  `rate limiting: enabled=True default=120/minute heavy=30/minute client_ip_header=CF-Connecting-IP trusted_hops=1 hmac=True hmac_previous=False origin_lock=True`
+- When enabled, responses on limited routes carry `X-RateLimit-Limit` and `X-RateLimit-Remaining`. If `Remaining` counts down across requests from different visitors, they all share one key (for example the dashboard proxy is not sending a signed `X-Client-IP`). Missing headers on `/api/*` mean enforcement is off.
+- Every 5 minutes of traffic one INFO line reports `rate limit keys last 300s: distinct=<n> max_hits_per_key=<m>`. No IPs are logged. `distinct=1` with a large `max_hits_per_key` means every request lands on a single key. The line is written when the first request after the window arrives, so it needs traffic.
+
 Rotating `HMAC_SECRET` without a 401 window: set `HMAC_SECRET` to the new secret and `HMAC_SECRET_PREVIOUS` to the old one, switch every client to the new secret, then remove `HMAC_SECRET_PREVIOUS`.
+
+## Origin lock with Cloudflare
+
+Without it, anyone who finds the `onrender.com` URL can skip Cloudflare and forge `CF-Connecting-IP`. With `ORIGIN_SECRET` set, the API answers `403 {"error": "Forbidden"}` to any request lacking `X-Origin-Secret: <secret>`. `/health` is exempt because Render's health check calls the origin directly. The check runs before rate limiting and HMAC, and the header is removed before routes see it.
+
+1. In Cloudflare (zone `evrouin.com`): Rules > Transform Rules > Modify Request Header > Create rule. Match hostname equals `trendbyte.evrouin.com`. Action: Set static, header `X-Origin-Secret`, value a long random string (`openssl rand -hex 32`).
+2. In Render, set `ORIGIN_SECRET` to the same value and let the service redeploy.
+3. Verify: `curl -i https://<service>.onrender.com/api/trends` returns `403`; `curl -i https://trendbyte.evrouin.com/health` returns `200`; an HMAC-signed request through the custom domain works.
+4. The dashboard keeps working because its server proxy calls the custom domain, so Cloudflare adds the header.
+
+To rotate: update the Transform Rule and `ORIGIN_SECRET` together (a short 403 window is expected). Deploy the rule first only if you can tolerate the same window.
+
+## Move the API to Singapore
+
+A Render service's region cannot be changed, so create a new service.
+
+1. Render dashboard: New > Web Service from the same repo and branch, same build and start commands, `region: singapore` (in `render.yaml` add `region: singapore`).
+2. Copy every environment variable from the old service, including `DATABASE_URL`, `HMAC_SECRET`, `ORIGIN_SECRET` and the rate limit settings. Check the database is reachable from Singapore and its latency is acceptable.
+3. Deploy and check `https://<new-service>.onrender.com/health` (and an API call via the custom domain once step 4 is done; direct `onrender.com` calls need `X-Origin-Secret` when the lock is on).
+4. Add `trendbyte.evrouin.com` as a custom domain on the new service. Render asks you to verify it with the DNS record it shows, so keep that record in Cloudflare until verification succeeds.
+5. In Cloudflare, point the `trendbyte` CNAME at the new service's `onrender.com` hostname.
+6. Verify through `https://trendbyte.evrouin.com` (dashboard loads, rate limit headers present, startup log line on the new service shows the expected settings).
+7. Delete the old service and its custom-domain entry once traffic has moved.
 
 ## Scheduling
 
