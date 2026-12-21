@@ -132,10 +132,34 @@ python -m src.pipeline.health_check                # Data and model health (exit
 | REDDIT_CLIENT_SECRET | Yes | Reddit API client secret |
 | REDDIT_USER_AGENT | Yes | Reddit API user agent |
 | PREDICTIONS_SOURCE | No | `rule` (default) serves rising-star rule predictions; `model` serves the trained trend model's predictions (`trend:v<N>`) |
+| HMAC_SECRET | No | When set, every request except `/`, `/health` and the docs must carry a valid `X-Timestamp`/`X-Signature` |
+| RATE_LIMIT | No | Per-client limit for all endpoints, default `120/minute` (dashboard pages fire several requests per view) |
+| RATE_LIMIT_HEAVY | No | Stricter per-client limit for `/api/trends/{name}` and `/api/correlations`, default `30/minute` |
+| TRUSTED_PROXY_HOPS | No | Number of proxies that append to `X-Forwarded-For`, default `1` (Render). `0` ignores the header |
 | TWITTER_API_KEY | No | X API consumer key |
 | TWITTER_API_SECRET | No | X API consumer secret |
 | TWITTER_ACCESS_TOKEN | No | X API access token |
 | TWITTER_ACCESS_SECRET | No | X API access token secret |
+
+## Rate limits
+
+Requests are limited per client IP (`RATE_LIMIT`, and `RATE_LIMIT_HEAVY` for the two heavy endpoints; heavy-endpoint requests also count toward `RATE_LIMIT`). `/`, `/health`, `/docs`, `/redoc` and `/openapi.json` are never limited. Counters are in memory, so each API instance keeps its own budget.
+
+An exceeded limit returns `429` with the usual error shape and the seconds until the window resets:
+
+```
+HTTP/1.1 429 Too Many Requests
+Retry-After: 42
+Content-Type: application/json
+
+{"error": "Rate limit exceeded"}
+```
+
+Client IP resolution, in order:
+
+1. Valid HMAC signature plus a syntactically valid `X-Client-IP` header: that IP. A server-side proxy (the Nuxt dashboard server) must sign each request and forward the end user's IP in `X-Client-IP`; otherwise all users share the proxy's budget. The header is ignored on unsigned requests.
+2. `X-Forwarded-For`, counting from the right: the `TRUSTED_PROXY_HOPS`-th entry from the end. The right-most entry is added by Render's proxy and is the real connecting client. Left entries are supplied by the caller and can be spoofed, so they are never used.
+3. The socket peer address, then `unknown`.
 
 ## Scheduling
 
