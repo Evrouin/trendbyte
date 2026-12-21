@@ -5,6 +5,8 @@ from __future__ import annotations
 import html
 import re
 from abc import ABC, abstractmethod
+from collections import Counter
+from typing import Any
 
 from src.models import Mention
 
@@ -57,6 +59,7 @@ def make_mention(
     stars: int | None = None,
     forks: int | None = None,
     score: float = 0.0,
+    feed: str | None = None,
 ) -> Mention | None:
     """Build a Mention with a cleaned name/description and non-negative stars/score.
 
@@ -73,4 +76,15 @@ def make_mention(
         stars=None if stars is None else max(0, int(stars)),
         forks=forks,
         score=max(0.0, float(score)),
+        feed=feed,
     )
+
+
+def log_collected(log: Any, source: str, mentions: list[Mention]) -> None:
+    """Log the mention total for a source plus the count per feed."""
+    per_feed = Counter(m.feed or f"{source}:default" for m in mentions)
+    log.info(
+        "Collected %d mentions from %s", len(mentions), source, extra={"feeds": dict(per_feed)}
+    )
+    for feed, n in sorted(per_feed.items()):
+        log.info("Feed %s: %d mentions", feed, n)

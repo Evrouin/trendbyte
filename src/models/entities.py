@@ -15,6 +15,8 @@ class Mention:
     forks: int | None = None
     score: float = 0.0
     collected_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    # Feed that produced it (e.g. "reddit:netsec"); None is stored as "<source>:default".
+    feed: str | None = None
 
 
 @dataclass(frozen=True)

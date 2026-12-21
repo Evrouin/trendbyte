@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import psycopg
@@ -13,6 +13,41 @@ from src.infra.logger import Logger
 from src.models import Mention, Post, Trend
 
 logger = Logger.get(__name__)
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def feed_of(mention: Mention) -> str:
+    """The feed a mention is stored under (`<source>:default` when the collector set none)."""
+    return mention.feed or f"{mention.source}:default"
+
+
+def register_feeds(conn: psycopg.Connection[Any], feeds: set[tuple[str, str]]) -> None:
+    """Register unknown (feed, source) pairs. Does not commit.
+
+    A new feed starts now, so it warms up before it counts in daily stats. The
+    `<source>:default` feed is the source's baseline and starts at the epoch.
+    """
+    for feed, source in sorted(feeds):
+        started = _EPOCH if feed.endswith(":default") else datetime.now(UTC)
+        conn.execute(
+            "INSERT INTO feeds (feed, source, started_at) VALUES (%s, %s, %s) "
+            "ON CONFLICT (feed) DO NOTHING",
+            (feed, source, started),
+        )
+
+
+def mark_feed_backfilled(
+    conn: psycopg.Connection[Any], feed: str, source: str, since: date
+) -> None:
+    """Record that `feed` has complete history from `since` (keeps the earliest). No commit."""
+    register_feeds(conn, {(feed, source)})
+    conn.execute(
+        "UPDATE feeds SET backfilled_from = LEAST(COALESCE(backfilled_from, %s), %s) "
+        "WHERE feed = %s",
+        (since, since, feed),
+    )
 
 
 class DatabaseGateway:
@@ -38,12 +73,24 @@ class DatabaseGateway:
 
         ids: list[int] = []
         with self._connect() as conn:
+            register_feeds(conn, {(feed_of(m), m.source) for m in mentions})
             for m in mentions:
                 name = to_display_name(m.name)
                 row = conn.execute(
-                    "INSERT INTO mentions (source, name, url, description, stars, forks, score) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING id",
-                    (m.source, name, m.url, m.description, m.stars, m.forks, m.score),
+                    "INSERT INTO mentions (source, name, url, description, stars, forks, score, "
+                    "feed, collected_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                    "ON CONFLICT DO NOTHING RETURNING id",
+                    (
+                        m.source,
+                        name,
+                        m.url,
+                        m.description,
+                        m.stars,
+                        m.forks,
+                        m.score,
+                        feed_of(m),
+                        m.collected_at,
+                    ),
                 ).fetchone()
                 if row is not None:
                     ids.append(row["id"])
