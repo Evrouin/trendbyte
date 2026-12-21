@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from psycopg import AsyncConnection
 
 from api.cache import cached
 from api.database import get_db
 from api.routes.ml import required_sources
 from src.transparency.status import build_status
+from src.transparency.track_record import build_track_record
 
 router = APIRouter(tags=["transparency"])
 
@@ -21,3 +22,13 @@ async def get_status(
 ) -> dict[str, Any]:
     """How fresh each dataset and source is. Stale means older than 36 hours."""
     return await build_status(conn, required)
+
+
+@router.get("/track-record")
+@cached
+async def get_track_record(
+    days: int = Query(90, ge=1, le=365, description="Look back this many days"),
+    conn: AsyncConnection[dict[str, Any]] = Depends(get_db),
+) -> dict[str, Any]:
+    """How resolved predictions turned out, per model version (approved names only)."""
+    return await build_track_record(conn, days)
