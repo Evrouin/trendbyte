@@ -18,6 +18,21 @@ MAX_AGE_SECONDS = 300  # 5 minutes
 SKIP_PATHS = ("/", "/docs", "/openapi.json", "/redoc", "/health")
 
 
+def verify_signature(timestamp: str, signature: str, method: str, path: str, secret: str) -> bool:
+    """True when the timestamp is fresh and the signature matches `timestamp+method+path`."""
+    if not secret or not timestamp or not signature:
+        return False
+    try:
+        ts = int(timestamp)
+    except ValueError:
+        return False
+    if abs(time.time() - ts) > MAX_AGE_SECONDS:
+        return False
+    message = f"{timestamp}{method}{path}"
+    expected = hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(signature, expected)
+
+
 class HMACMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         if not HMAC_SECRET or request.url.path in SKIP_PATHS:
@@ -37,10 +52,9 @@ class HMACMiddleware(BaseHTTPMiddleware):
         if abs(time.time() - ts) > MAX_AGE_SECONDS:
             return JSONResponse({"error": "Request expired"}, status_code=401)
 
-        message = f"{timestamp}{request.method}{request.url.path}"
-        expected = hmac.new(HMAC_SECRET.encode(), message.encode(), hashlib.sha256).hexdigest()
-
-        if not hmac.compare_digest(signature, expected):
+        if not verify_signature(
+            timestamp, signature, request.method, request.url.path, HMAC_SECRET
+        ):
             return JSONResponse({"error": "Invalid signature"}, status_code=401)
 
         return await call_next(request)
