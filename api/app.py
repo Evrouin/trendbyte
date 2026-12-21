@@ -12,6 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from api.database import close_pool, init_pool
 from api.errors import global_exception_handler, http_exception_handler
 from api.middleware import CacheMiddleware, RequestSizeLimitMiddleware, SecurityHeadersMiddleware
+from api.origin import OriginLockMiddleware
 from api.ratelimit import RateLimitMiddleware, limiter, rate_limit_handler
 from api.routes import (
     admin,
@@ -58,6 +59,7 @@ def create_app() -> FastAPI:
 
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(HMACMiddleware)
+    app.add_middleware(OriginLockMiddleware)
     app.add_middleware(RequestSizeLimitMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(CacheMiddleware)

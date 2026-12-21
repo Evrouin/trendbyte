@@ -191,3 +191,23 @@ def test_previous_secret_accepted_during_rotation(monkeypatch: pytest.MonkeyPatc
     assert client_ip(_request(headers)) == "192.0.2.10"
     monkeypatch.setattr(security, "HMAC_SECRET_PREVIOUS", "")
     assert client_ip(_request(headers)) != "192.0.2.10"
+
+
+def test_edge_header_ignored_without_origin_secret_when_locked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ORIGIN_SECRET", "o")
+    req = _request({"CF-Connecting-IP": "198.51.100.9", "X-Forwarded-For": "203.0.113.5"})
+    assert client_ip(req) == "203.0.113.5"
+
+
+def test_edge_header_used_when_origin_verified(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ORIGIN_SECRET", "o")
+    req = _request({"CF-Connecting-IP": "198.51.100.9", "X-Forwarded-For": "203.0.113.5"})
+    req.state.origin_verified = True
+    assert client_ip(req) == "198.51.100.9"
+
+
+def test_edge_header_used_when_lock_unset() -> None:
+    req = _request({"CF-Connecting-IP": "198.51.100.9", "X-Forwarded-For": "203.0.113.5"})
+    assert client_ip(req) == "198.51.100.9"

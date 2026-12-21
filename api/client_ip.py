@@ -9,8 +9,9 @@ Sources, in order:
    Cloudflare, which sets this header to the visitor's IP on every request. Behind
    Cloudflare the right-most ``X-Forwarded-For`` entry is a Cloudflare edge address
    shared by many visitors, so it must not be the key. Caveat: a caller that reaches
-   the Render origin directly (bypassing Cloudflare) can set this header; restrict the
-   origin to Cloudflare to close that. Set ``CLIENT_IP_HEADER=`` (empty) to disable.
+   the Render origin directly (bypassing Cloudflare) can set this header, so when
+   ``ORIGIN_SECRET`` is set the header is used only on requests carrying that secret.
+   Set ``CLIENT_IP_HEADER=`` (empty) to disable.
 3. ``X-Forwarded-For`` counted from the RIGHT. Each proxy appends the address it
    received the connection from, so the right-most ``TRUSTED_PROXY_HOPS`` entries were
    written by infrastructure we control (Render's proxy: 1 hop). A client can put
@@ -29,6 +30,7 @@ import os
 from starlette.requests import Request
 
 from api import security
+from api.origin import origin_verified
 
 DEFAULT_TRUSTED_PROXY_HOPS = 1
 DEFAULT_CLIENT_IP_HEADER = "CF-Connecting-IP"
@@ -70,7 +72,8 @@ def client_ip(request: Request) -> str:
             return forwarded
 
     header_name = _client_ip_header()
-    if header_name:
+    # Only trust the CDN header when the request provably came through the CDN.
+    if header_name and origin_verified(request):
         from_edge = _valid_ip(request.headers.get(header_name))
         if from_edge:
             return from_edge
