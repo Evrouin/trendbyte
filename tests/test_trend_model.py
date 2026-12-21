@@ -496,3 +496,65 @@ def test_model_mode_serves_one_batch_of_the_active_version(db_url: str) -> None:
         conn.execute("UPDATE tech_names SET canonical_name = canonical_name")
         conn.commit()
     assert set(asyncio.run(_serve(db_url, "model"))) == {"Rust", "Go"}
+
+
+def _register_old_logreg(url: str) -> tuple[int, list[str]]:
+    """Activate a linear bundle trained before the signal features existed."""
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    from src.features.trend_dataset import build_dataset
+
+    with psycopg.connect(url) as conn:
+        x, _, y_b, _, names = build_dataset(
+            conn, D0 + timedelta(days=28), TODAY - timedelta(days=1), tm.HORIZON
+        )
+    old = list(names[:-4])
+    assert "npm_dl7_ratio" not in old and len(old) == 23
+    known = y_b != -1
+    x, y = x[known][:, :23], y_b[known]
+    half = len(y) // 2
+    pipe = make_pipeline(StandardScaler(), LogisticRegression(max_iter=500)).fit(x[:half], y[:half])
+    model = tm._calibrate(pipe, x[half:], y[half:])
+    bundle = {"model": model, "kind": "logreg", "feature_names": old, "label": "B"}
+    reg = ModelRegistry(url)
+    v = reg.save("trend", dump_joblib(bundle), "joblib", {"label": "B", "B": {"prevalence": 0.2}})
+    reg.promote("trend", v)
+    return v, old
+
+
+def test_old_bundle_scores_on_its_own_columns(seeded: str) -> None:
+    from src.features.trend_dataset import FEATURE_NAMES, features_for_day
+
+    _, old = _register_old_logreg(seeded)
+    loaded = tm.load_active_bundle(seeded)
+    assert loaded is not None
+    bundle = loaded[1]
+    with psycopg.connect(seeded) as conn:
+        x, _, names = features_for_day(conn, TODAY - timedelta(days=1))
+    assert names == FEATURE_NAMES and x.shape[1] == len(FEATURE_NAMES) > len(old)
+    prob = tm.score_bundle(bundle, x, names)
+    np.testing.assert_allclose(prob, tm._proba(bundle["model"], x[:, : len(old)]))
+    # shuffled columns still resolve by name, not by position
+    perm = [names[i] for i in reversed(range(len(names)))]
+    np.testing.assert_allclose(tm.score_bundle(bundle, x[:, ::-1], perm), prob)
+    with pytest.raises(ValueError, match="feature names differ"):
+        tm.score_bundle(bundle, x[:, :5], names[:5])
+
+
+def test_shadow_predict_keeps_serving_an_old_bundle(seeded: str) -> None:
+    v, old = _register_old_logreg(seeded)
+    assert tm.shadow_predict(seeded, TODAY - timedelta(days=1), top_n=4) == 4
+    with psycopg.connect(seeded, row_factory=dict_row) as conn:
+        rows = conn.execute("SELECT model_version, features, reasons FROM predictions").fetchall()
+    assert {r["model_version"] for r in rows} == {f"trend:v{v}"}
+    for r in rows:
+        assert "npm_dl7_ratio" in r["features"]  # all current features are stored
+        assert not any("npm" in t or "PyPI" in t or "GitHub star" in t for t in r["reasons"])
+
+
+def test_old_active_bundle_is_still_compared_for_promotion(seeded: str) -> None:
+    _register_old_logreg(seeded)
+    out = tm.train_trend(seeded)
+    assert out["active_on_test"] is not None and out["active_on_test"]["pr_auc"] > 0

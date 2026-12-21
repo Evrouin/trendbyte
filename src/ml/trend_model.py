@@ -156,11 +156,27 @@ def _require(name: str, y: IntArray) -> None:
         )
 
 
+def bundle_matrix(bundle: dict[str, Any], x: FloatArray, names: list[str]) -> FloatArray:
+    """The columns of `x` (named `names`) that the bundle was trained on, in its order.
+
+    Lets a model trained on an older, smaller feature set keep scoring after new features
+    are appended. Raises ValueError when the bundle needs a feature `names` lacks.
+    """
+    want = list(bundle["feature_names"])
+    if want == list(names):
+        return x
+    index = {n: i for i, n in enumerate(names)}
+    missing = [n for n in want if n not in index]
+    if missing:
+        raise ValueError(
+            f"feature names differ from the ones the model was trained with: {missing}"
+        )
+    return x[:, [index[n] for n in want]]
+
+
 def score_bundle(bundle: dict[str, Any], x: FloatArray, names: list[str]) -> FloatArray:
-    """Probability of the model's label for each row of `x` (columns must match the bundle)."""
-    if list(bundle["feature_names"]) != list(names):
-        raise ValueError("feature names differ from the ones the model was trained with")
-    return _proba(bundle["model"], x)
+    """Probability of the model's label for each row of `x`, using the bundle's own features."""
+    return _proba(bundle["model"], bundle_matrix(bundle, x, names))
 
 
 def load_active_bundle(database_url: str) -> tuple[int, dict[str, Any]] | None:
@@ -317,9 +333,11 @@ def shadow_predict(
         x, keys, names = features_for_day(conn, day)
         if not keys:
             return 0
-        prob = score_bundle(bundle, x, names)
+        bx = bundle_matrix(bundle, x, names)
+        prob = _proba(bundle["model"], bx)
         pipe = linear_pipeline(bundle["model"])
-        contribs = linear_contributions(pipe, x) if pipe is not None else None
+        contribs = linear_contributions(pipe, bx) if pipe is not None else None
+        contrib_names = list(bundle["feature_names"])
         order = np.argsort(-prob, kind="stable")[:top_n]
         tag = f"trend:v{version}"
         for i in order:
@@ -330,7 +348,9 @@ def shadow_predict(
             # Linear model: reasons from its own contributions. Boosted trees have none, so
             # they use the generic feature template.
             reasons = (
-                reasons_from_contributions(feats, dict(zip(names, contribs[int(i)], strict=True)))
+                reasons_from_contributions(
+                    feats, dict(zip(contrib_names, contribs[int(i)], strict=True))
+                )
                 if contribs is not None
                 else reasons_from_features(feats)
             )
