@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      issues: write
     steps:
       - uses: actions/checkout@v4
 
@@ -28,3 +29,18 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m src.analysis.train
 
+      - name: Open incident on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          python scripts/incident.py open --workflow "train"
+          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Resolve incident on success
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          python scripts/incident.py resolve --workflow "train"
+          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

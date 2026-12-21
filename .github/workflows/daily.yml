@@ -8,6 +8,9 @@ on:
 jobs:
   run:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@v4
 
@@ -39,3 +42,19 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m src.pipeline.health_check
+
+      - name: Open incident on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          python scripts/incident.py open --workflow "daily"
+          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Resolve incident on success
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          python scripts/incident.py resolve --workflow "daily"
+          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

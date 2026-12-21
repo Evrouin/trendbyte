@@ -11,6 +11,9 @@ on:
 jobs:
   backfill:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@v4
 
@@ -41,3 +44,19 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
           START: ${{ inputs.start }}
         run: python -m src.features.daily_stats --backfill "$START"
+
+      - name: Open incident on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          python scripts/incident.py open --workflow "backfill"
+          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Resolve incident on success
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          python scripts/incident.py resolve --workflow "backfill"
+          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
