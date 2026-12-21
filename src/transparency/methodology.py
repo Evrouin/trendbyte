@@ -10,6 +10,7 @@ from psycopg import AsyncConnection
 
 from src.analysis import emergence
 from src.score_version import CURRENT_SCORE_VERSION
+from src.transparency import coverage as cov_mod
 from src.transparency.track_record import HIT_DEFINITION, HORIZON
 
 SOURCE_DESCRIPTIONS: dict[str, str] = {
@@ -23,6 +24,15 @@ SOURCE_DESCRIPTIONS: dict[str, str] = {
     "github_trending": "Repositories on GitHub Trending.",
     "arxiv": "arXiv paper abstracts.",
 }
+
+CATEGORY_EXPLANATION = (
+    "A category is labelled limited data when fewer than "
+    f"{cov_mod.MIN_ACTIVE_TECHS_30D} of its technologies were mentioned in the last 30 days, "
+    f"or when it had fewer than {cov_mod.MIN_MENTIONS_30D} linked mentions in that time. "
+    "Limited data does not mean the category is broken: our sources cover some topics "
+    "(for example programming languages) far more than others (for example gaming, security "
+    "or crypto), so few trends can be scored there. Coverage grows as sources are added."
+)
 
 REVIEW_PROCESS = (
     "A technology name is counted in scores, trends and predictions only after it is approved. "
@@ -183,6 +193,14 @@ async def build_methodology(
             "mentions_since": day("mentions_since"),
             "stats_since": day("stats_since"),
             "trends_v2_since": day("v2_since"),
+        },
+        "categories": {
+            "thresholds": {
+                "min_active_techs_30d": cov_mod.MIN_ACTIVE_TECHS_30D,
+                "min_mentions_30d": cov_mod.MIN_MENTIONS_30D,
+            },
+            "explanation": CATEGORY_EXPLANATION,
+            "coverage": await cov_mod.category_coverage(conn),
         },
         "review": {
             "approved": review.get("approved", 0),

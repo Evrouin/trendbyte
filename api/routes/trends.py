@@ -13,6 +13,7 @@ from api.ratelimit import enforce_heavy_limit
 from src.catalog_sql import approved_name
 from src.repository import Trends
 from src.score_version import CURRENT_SCORE_VERSION
+from src.transparency.coverage import category_coverage
 
 router = APIRouter(tags=["trends"])
 
@@ -107,6 +108,7 @@ async def get_trends_by_category(
     conn: AsyncConnection[dict[str, Any]] = Depends(get_db),
 ) -> dict[str, Any]:
     cats = await (await conn.execute("SELECT id, name FROM categories ORDER BY name")).fetchall()
+    coverage = await category_coverage(conn)
     result = []
 
     for cat in cats:
@@ -140,7 +142,13 @@ async def get_trends_by_category(
                 )
             ).fetchall()
 
-        result.append({"category": cat["name"], "trends": [dict(r) for r in rows]})
+        result.append(
+            {
+                "category": cat["name"],
+                "trends": [dict(r) for r in rows],
+                "coverage": coverage[cat["name"]],
+            }
+        )
 
     return {"categories": result}
 

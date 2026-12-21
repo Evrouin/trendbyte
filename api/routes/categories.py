@@ -8,6 +8,7 @@ from psycopg import AsyncConnection
 from api.database import get_db
 from src.catalog_sql import approved_name
 from src.score_version import CURRENT_SCORE_VERSION
+from src.transparency.coverage import category_coverage
 
 router = APIRouter(tags=["categories"])
 
@@ -34,6 +35,7 @@ async def get_categories(
         )
     ).fetchall()
 
+    coverage = await category_coverage(conn)
     result = []
     for cat in cats:
         top = await (
@@ -55,6 +57,7 @@ async def get_categories(
                 "name": cat["name"],
                 "keyword_count": cat["keyword_count"],
                 "top_trends": [dict(t) for t in top],
+                "coverage": coverage[cat["name"]],
             }
         )
 
