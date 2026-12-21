@@ -185,7 +185,8 @@ def test_run_saves_links_marks_backfilled_and_is_idempotent(db_url: str) -> None
     with patch.object(bf, "_registry", return_value=registry):
         first = bf.run(db_url, SINCE, UNTIL, [feed])
         second = bf.run(db_url, date(2026, 3, 10), UNTIL, [feed])
-    assert first == {feed: 2} and second == {feed: 0}
+    assert first.saved == {feed: 2} and second.saved == {feed: 0}
+    assert not first.failed and not second.failed
     with psycopg.connect(db_url) as conn:
         assert conn.execute(
             "SELECT COUNT(*) FROM mentions WHERE feed = %s", (feed,)
@@ -232,7 +233,7 @@ def test_backfilled_days_count_once_covered(db_url: str) -> None:
 
 def test_main_parses_arguments(db_url: str) -> None:
     with (
-        patch.object(bf, "run", return_value={"devto:tag:web3": 4}) as run,
+        patch.object(bf, "run", return_value=bf.BackfillReport(saved={"devto:tag:web3": 4})) as run,
         patch("src.infra.config.Config.from_env", return_value=MagicMock(database_url="u")),
     ):
         bf.main(["--since", "2026-03-01", "--feeds", "devto:tag:web3", "--no-stats"])
@@ -240,3 +241,62 @@ def test_main_parses_arguments(db_url: str) -> None:
     args, kwargs = run.call_args
     assert args[1] == date(2026, 3, 1) and args[3] == ["devto:tag:web3"]
     assert kwargs == {"rebuild_stats": False}
+
+
+def test_failing_feed_is_skipped_and_others_still_run(db_url: str) -> None:
+    bad, good = "devto:tag:security", "lobsters:tag:games"
+    mention = bf.story_to_mention(
+        {
+            "title": "Godot 4.4 released",
+            "url": "https://x/1",
+            "score": 50,
+            "created_at": "2026-03-05T12:00:00+00:00",
+            "tags": ["games"],
+        },
+        good,
+    )
+    assert mention is not None
+    ok = bf.FeedResult(mentions=[bf._stamp(mention, datetime(2026, 3, 5, 12, tzinfo=UTC))])
+    registry = {
+        bad: ("devto", MagicMock(side_effect=bf.RateLimitError("rate limited: dev.to"))),
+        good: ("lobsters", MagicMock(return_value=ok)),
+    }
+    with patch.object(bf, "_registry", return_value=registry):
+        report = bf.run(db_url, SINCE, UNTIL, [bad, good])
+    assert report.saved == {good: 1}
+    assert report.failed == {bad: "RateLimitError: rate limited: dev.to"}
+    with psycopg.connect(db_url) as conn:
+        marked = conn.execute("SELECT feed FROM feeds WHERE backfilled_from IS NOT NULL").fetchall()
+    assert marked == [(good,)]  # the failed feed keeps warming up
+
+
+def test_main_exits_nonzero_when_a_feed_failed(capsys: pytest.CaptureFixture[str]) -> None:
+    report = bf.BackfillReport(saved={"lobsters:tag:games": 1}, failed={"devto:tag:web3": "boom"})
+    with (
+        patch.object(bf, "run", return_value=report),
+        patch("src.infra.config.Config.from_env", return_value=MagicMock(database_url="u")),
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        bf.main(["--since", "2026-03-01"])
+    assert exit_info.value.code == 1
+    assert "devto:tag:web3: FAILED (boom)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"), [(None, 0.0), ("7", 7.0), ("999", bf.MAX_RETRY_AFTER), ("soon", 0.0)]
+)
+def test_retry_after_is_parsed_and_capped(header: str | None, expected: float) -> None:
+    response = MagicMock(headers={} if header is None else {"Retry-After": header})
+    assert bf._retry_after(response) == expected
+
+
+def test_get_waits_for_retry_after_then_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(bf.time, "sleep", sleeps.append)
+    monkeypatch.setattr("src.utils.time.sleep", sleeps.append)
+    limited = MagicMock(status_code=429, headers={"Retry-After": "3"})
+    ok = MagicMock(status_code=200, headers={})
+    ok.json.return_value = [1]
+    with patch.object(bf.requests, "get", side_effect=[limited, ok]):
+        assert bf._get("https://dev.to/api/articles") == [1]
+    assert sleeps[:2] == [3.0, 1.0]  # Retry-After, then the first backoff step

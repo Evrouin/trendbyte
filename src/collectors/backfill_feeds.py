@@ -45,7 +45,7 @@ from src.collectors.stackoverflow_collector import (
 )
 from src.infra.logger import Logger
 from src.models import Mention
-from src.utils import RateLimitError, retry
+from src.utils import CollectorError, RateLimitError, retry
 
 logger = Logger.get(__name__)
 
@@ -59,7 +59,14 @@ HN_MIN_POINTS = 20
 HN_WINDOW_DAYS = 30  # Algolia returns at most 1000 hits per query: page month by month
 DEFAULT_MAX_PAGES = 30
 PAUSE_SECONDS = 0.5  # between requests, to stay polite with public APIs
+MAX_RETRY_AFTER = 60.0  # longest wait honored from a 429 Retry-After header
 SO_MIN_QUOTA = 5
+
+
+@dataclass
+class BackfillReport:
+    saved: dict[str, int] = field(default_factory=dict)  # feed -> new mentions saved
+    failed: dict[str, str] = field(default_factory=dict)  # feed -> error, nothing saved
 
 
 @dataclass
@@ -75,10 +82,19 @@ def hn_feed(keyword: str) -> str:
     return f"hackernews:search:{keyword.replace(' ', '-')}"
 
 
-@retry(max_attempts=3, backoff=2.0)
+def _retry_after(response: requests.Response) -> float:
+    """Seconds asked for by a 429 Retry-After header, capped; 0 when absent or not a number."""
+    try:
+        return min(max(float(response.headers.get("Retry-After", 0)), 0.0), MAX_RETRY_AFTER)
+    except ValueError:
+        return 0.0
+
+
+@retry(max_attempts=5, backoff=2.0)
 def _get(url: str, params: dict[str, str] | None = None) -> Any:
     response = requests.get(url, params=params, headers={"User-Agent": "trendbyte/1.0"}, timeout=20)
     if response.status_code == 429:
+        time.sleep(_retry_after(response))  # then the retry backoff adds its own wait
         raise RateLimitError(f"rate limited: {url}")
     response.raise_for_status()
     time.sleep(PAUSE_SECONDS)
@@ -251,8 +267,12 @@ def run(
     feeds: list[str] | None = None,
     max_pages: int = DEFAULT_MAX_PAGES,
     rebuild_stats: bool = True,
-) -> dict[str, int]:
-    """Backfill the given feeds (default all). Returns new mentions saved per feed."""
+) -> BackfillReport:
+    """Backfill the given feeds (default all).
+
+    A feed that errors (rate limit, network, bad response) is logged, saves nothing and is
+    left unmarked, so it keeps warming up; the remaining feeds and the stats rebuild still run.
+    """
     from src.features.daily_stats import backfill as build_stats
     from src.features.linking import link_mentions
     from src.gateway import DatabaseGateway, mark_feed_backfilled
@@ -264,12 +284,17 @@ def run(
         raise ValueError(f"feeds without history support: {', '.join(unknown)}")
 
     db = DatabaseGateway(database_url)
-    saved: dict[str, int] = {}
+    report = BackfillReport()
     for feed in selected:
         source, fetcher = registry[feed]
-        result = fetcher(since, until, max_pages)
+        try:
+            result = fetcher(since, until, max_pages)
+        except (CollectorError, requests.RequestException, KeyError, ValueError) as e:
+            report.failed[feed] = f"{type(e).__name__}: {e}"
+            logger.error("Backfill of %s failed, skipping: %s", feed, report.failed[feed])
+            continue
         ids = db.save_mentions_returning_ids(result.mentions)
-        saved[feed] = len(ids)
+        report.saved[feed] = len(ids)
         with psycopg.connect(database_url) as conn:
             link_mentions(conn, ids)
             if result.complete:
@@ -285,11 +310,11 @@ def run(
         if not result.complete:
             logger.warning("%s hit the page cap or quota; not marked as backfilled", feed)
 
-    if rebuild_stats and any(saved.values()):
+    if rebuild_stats and any(report.saved.values()):
         with psycopg.connect(database_url) as conn:
             build_stats(conn, since, datetime.now(UTC).date())
             conn.commit()
-    return saved
+    return report
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -303,7 +328,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-stats", action="store_true", help="skip rebuilding daily stats")
     args = parser.parse_args(argv)
     until = args.until or datetime.now(UTC).date()
-    saved = run(
+    report = run(
         Config.from_env().database_url,
         args.since,
         until,
@@ -311,8 +336,12 @@ def main(argv: list[str] | None = None) -> None:
         args.max_pages,
         rebuild_stats=not args.no_stats,
     )
-    for feed, n in saved.items():
+    for feed, n in report.saved.items():
         print(f"{feed}: {n} new mentions")
+    for feed, error in report.failed.items():
+        print(f"{feed}: FAILED ({error})")
+    if report.failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
