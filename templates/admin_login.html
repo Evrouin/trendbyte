@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>TrendByte admin login</title>
+<style nonce="{{ nonce }}">
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; display: grid; place-items: center; min-height: 100vh; background: #f6f7f9; color: #14181f; }
+  main { background: #fff; padding: 2rem; border: 1px solid #c9ced6; border-radius: 8px; width: min(22rem, 90vw); }
+  h1 { font-size: 1.25rem; margin-top: 0; }
+  label { display: block; margin-bottom: .25rem; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; padding: .5rem; font: inherit; border: 1px solid #5b6472; border-radius: 4px; }
+  button { margin-top: 1rem; padding: .5rem 1rem; font: inherit; background: #0b5cad; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+  :focus-visible { outline: 3px solid #f0a000; outline-offset: 2px; }
+  .error { color: #b00020; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TrendByte review admin</h1>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/admin/login">
+    <label for="token">Admin token</label>
+    <input id="token" name="token" type="password" autocomplete="current-password" required autofocus>
+    <button type="submit">Sign in</button>
+  </form>
+</main>
+</body>
+</html>

@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>TrendByte review admin</title>
+<style nonce="{{ nonce }}">
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0 auto; padding: 1rem; max-width: 70rem; color: #14181f; background: #f6f7f9; }
+  header { display: flex; justify-content: space-between; align-items: center; }
+  h1 { font-size: 1.25rem; margin: 0; }
+  [role=tablist] { display: flex; gap: .25rem; margin: 1rem 0 0; border-bottom: 2px solid #c9ced6; }
+  [role=tab] { font: inherit; padding: .5rem 1rem; border: 0; background: none; cursor: pointer; border-bottom: 3px solid transparent; }
+  [role=tab][aria-selected=true] { border-bottom-color: #0b5cad; font-weight: 700; }
+  button { font: inherit; padding: .35rem .8rem; border: 1px solid #5b6472; border-radius: 4px; background: #fff; cursor: pointer; }
+  button.approve { background: #0a6b34; color: #fff; border-color: #0a6b34; }
+  button.reject { background: #a4151f; color: #fff; border-color: #a4151f; }
+  :focus-visible { outline: 3px solid #f0a000; outline-offset: 2px; }
+  .bar { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: .75rem 0; }
+  table { border-collapse: collapse; width: 100%; background: #fff; }
+  th, td { border: 1px solid #d5d9e0; padding: .4rem .6rem; text-align: left; vertical-align: top; }
+  tr.active { outline: 3px solid #f0a000; outline-offset: -3px; }
+  ul.samples { margin: 0; padding-left: 1.1rem; font-size: .9em; }
+  .muted { color: #5b6472; }
+  #status { min-height: 1.5em; font-weight: 600; }
+  form.inline { display: inline; }
+  kbd { border: 1px solid #5b6472; border-radius: 3px; padding: 0 .3em; background: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TrendByte review admin</h1>
+  <form class="inline" method="post" action="/admin/logout">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button type="submit">Sign out</button>
+  </form>
+</header>
+
+<div role="tablist" aria-label="Review sections">
+  <button role="tab" id="tab-candidates" aria-controls="panel" aria-selected="true" data-tab="candidates">Candidates</button>
+  <button role="tab" id="tab-categories" aria-controls="panel" aria-selected="false" data-tab="categories">Categories</button>
+  <button role="tab" id="tab-audit" aria-controls="panel" aria-selected="false" data-tab="audit">Audit</button>
+</div>
+
+<p class="muted">Keys: <kbd>j</kbd>/<kbd>k</kbd> move, <kbd>x</kbd> select, <kbd>a</kbd> approve or accept, <kbd>r</kbd> reject, <kbd>n</kbd> next page, <kbd>p</kbd> previous page.</p>
+<p id="status" role="status" aria-live="polite"></p>
+
+<section id="panel" role="tabpanel" tabindex="-1"></section>
+
+<script nonce="{{ nonce }}">
+(function () {
+  "use strict";
+  var CSRF = {{ csrf|tojson }};
+  var PAGE = 50;
+  var state = { tab: "candidates", order: "uncertain", offset: 0, items: [], categories: [], row: 0 };
+  var panel = document.getElementById("panel");
+  var statusEl = document.getElementById("status");
+
+  function el(tag, props, children) {
+    var node = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      if (k === "text") node.textContent = props[k]; else node.setAttribute(k, props[k]);
+    });
+    (children || []).forEach(function (c) { node.appendChild(c); });
+    return node;
+  }
+  function say(msg) { statusEl.textContent = msg; }
+
+  function api(method, path, body) {
+    var headers = { "Accept": "application/json" };
+    var opts = { method: method, headers: headers, credentials: "same-origin" };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      headers["X-CSRF-Token"] = CSRF;
+      opts.body = JSON.stringify(body);
+    }
+    return fetch("/admin/api" + path, opts).then(function (r) {
+      if (r.status === 401) { window.location.reload(); }
+      if (!r.ok) throw new Error("Request failed (" + r.status + ")");
+      return r.json();
+    });
+  }
+
+  function safeHref(url) { return /^https?:\/\//i.test(url || "") ? url : null; }
+
+  function sampleList(samples) {
+    var ul = el("ul", { "class": "samples" });
+    samples.forEach(function (s) {
+      var li = el("li");
+      var href = safeHref(s.url);
+      if (href) li.appendChild(el("a", { href: href, rel: "noopener noreferrer nofollow", target: "_blank", text: s.title }));
+      else li.textContent = s.title;
+      ul.appendChild(li);
+    });
+    if (!samples.length) ul.appendChild(el("li", { "class": "muted", text: "no mentions found" }));
+    return ul;
+  }
+
+  function checkbox(id, label) {
+    return el("input", { type: "checkbox", "data-id": String(id), "aria-label": label });
+  }
+
+  function selected() {
+    return Array.prototype.map.call(panel.querySelectorAll("input[type=checkbox][data-id]:checked"), function (c) {
+      return c.getAttribute("data-id");
+    });
+  }
+
+  function headerRow(cols) {
+    var tr = el("tr");
+    cols.forEach(function (c) { tr.appendChild(el("th", { scope: "col", text: c })); });
+    return el("thead", {}, [tr]);
+  }
+
+  function pager() {
+    var bar = el("div", { "class": "bar" });
+    var prev = el("button", { type: "button", text: "Previous" });
+    var next = el("button", { type: "button", text: "Next" });
+    prev.disabled = state.offset === 0;
+    next.disabled = state.items.length < PAGE;
+    prev.addEventListener("click", function () { page(-1); });
+    next.addEventListener("click", function () { page(1); });
+    bar.appendChild(prev); bar.appendChild(next);
+    bar.appendChild(el("span", { "class": "muted", text: "rows " + (state.offset + 1) + "–" + (state.offset + state.items.length) }));
+    return bar;
+  }
+
+  function page(dir) {
+    var off = state.offset + dir * PAGE;
+    if (off < 0 || (dir > 0 && state.items.length < PAGE)) return;
+    state.offset = off; load();
+  }
+
+  function actionBar(approveLabel, rejectLabel) {
+    var bar = el("div", { "class": "bar" });
+    var a = el("button", { type: "button", "class": "approve", text: approveLabel });
+    var r = el("button", { type: "button", "class": "reject", text: rejectLabel });
+    a.addEventListener("click", function () { decide("a"); });
+    r.addEventListener("click", function () { decide("r"); });
+    bar.appendChild(a); bar.appendChild(r);
+    return bar;
+  }
+
+  function renderCandidates() {
+    panel.textContent = "";
+    var bar = el("div", { "class": "bar" });
+    var sel = el("select", { id: "order", "aria-label": "Sort order" });
+    [["uncertain", "Most uncertain first"], ["score", "Highest score first"], ["mentions", "Most mentions first (slow)"]].forEach(function (o) {
+      var opt = el("option", { value: o[0], text: o[1] });
+      if (o[0] === state.order) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    sel.addEventListener("change", function () { state.order = sel.value; state.offset = 0; load(); });
+    bar.appendChild(el("label", { "for": "order", text: "Order" }));
+    bar.appendChild(sel);
+    panel.appendChild(bar);
+    panel.appendChild(actionBar("Approve selected", "Reject selected"));
+    var table = el("table");
+    table.appendChild(headerRow(["", "Alias", "Canonical", "Source", "Score", "Uncertainty", "Mentions", "Sample mentions"]));
+    var body = el("tbody");
+    state.items.forEach(function (c) {
+      var tr = el("tr");
+      tr.appendChild(el("td", {}, [checkbox(c.alias, "Select " + c.alias)]));
+      tr.appendChild(el("th", { scope: "row", text: c.alias }));
+      tr.appendChild(el("td", { text: c.canonical_name }));
+      tr.appendChild(el("td", { text: c.source }));
+      tr.appendChild(el("td", { text: c.model_score === null ? "n/a" : c.model_score.toFixed(3) }));
+      tr.appendChild(el("td", { text: c.uncertainty === null ? "n/a" : c.uncertainty.toFixed(3) }));
+      tr.appendChild(el("td", { text: String(c.mentions) }));
+      tr.appendChild(el("td", {}, [sampleList(c.samples)]));
+      body.appendChild(tr);
+    });
+    table.appendChild(body);
+    panel.appendChild(table);
+    panel.appendChild(pager());
+    markRow();
+  }
+
+  function renderCategories() {
+    panel.textContent = "";
+    panel.appendChild(actionBar("Accept selected", "Reject selected"));
+    var table = el("table");
+    table.appendChild(headerRow(["", "Tech", "Aliases", "Suggested", "Confidence", "Current", "Set category"]));
+    var body = el("tbody");
+    state.items.forEach(function (s) {
+      var tr = el("tr");
+      tr.appendChild(el("td", {}, [checkbox(s.tech_id, "Select " + s.canonical_name)]));
+      tr.appendChild(el("th", { scope: "row", text: s.canonical_name }));
+      tr.appendChild(el("td", { text: (s.aliases || []).join(", ") }));
+      tr.appendChild(el("td", { text: s.suggested_category || "n/a" }));
+      tr.appendChild(el("td", { text: s.confidence === null ? "n/a" : s.confidence.toFixed(2) }));
+      tr.appendChild(el("td", { text: s.current_category ? s.current_category + (s.category_status ? " (" + s.category_status + ")" : "") : "none" }));
+      var sel = el("select", { "aria-label": "Category for " + s.canonical_name });
+      sel.appendChild(el("option", { value: "", text: "choose…" }));
+      state.categories.forEach(function (c) { sel.appendChild(el("option", { value: c, text: c })); });
+      var btn = el("button", { type: "button", text: "Set" });
+      btn.addEventListener("click", function () {
+        if (!sel.value) { say("Choose a category first."); return; }
+        post("/categories/decide", { set: [{ tech_id: s.tech_id, category: sel.value }] });
+      });
+      tr.appendChild(el("td", {}, [sel, document.createTextNode(" "), btn]));
+      body.appendChild(tr);
+    });
+    table.appendChild(body);
+    panel.appendChild(table);
+    panel.appendChild(pager());
+    markRow();
+  }
+
+  function renderAudit() {
+    panel.textContent = "";
+    var table = el("table");
+    table.appendChild(headerRow(["When", "Actor", "Action", "Target", "Detail"]));
+    var body = el("tbody");
+    state.items.forEach(function (a) {
+      var tr = el("tr");
+      [a.at, a.actor, a.action, a.target, JSON.stringify(a.detail)].forEach(function (v) { tr.appendChild(el("td", { text: String(v) })); });
+      body.appendChild(tr);
+    });
+    table.appendChild(body);
+    panel.appendChild(table);
+  }
+
+  function markRow() {
+    var rows = panel.querySelectorAll("tbody tr");
+    Array.prototype.forEach.call(rows, function (r, i) { r.classList.toggle("active", i === state.row); });
+    if (rows[state.row] && rows[state.row].scrollIntoView) rows[state.row].scrollIntoView({ block: "nearest" });
+  }
+
+  function load() {
+    say("Loading…");
+    state.row = 0;
+    var path = state.tab === "candidates" ? "/candidates?order=" + state.order + "&limit=" + PAGE + "&offset=" + state.offset
+      : state.tab === "categories" ? "/categories/suggestions?limit=" + PAGE + "&offset=" + state.offset
+      : "/audit?limit=100";
+    api("GET", path).then(function (data) {
+      state.items = data.items;
+      if (data.categories) state.categories = data.categories;
+      if (state.tab === "candidates") renderCandidates();
+      else if (state.tab === "categories") renderCategories();
+      else renderAudit();
+      say(state.items.length ? "" : "Nothing to review.");
+    }).catch(function (e) { say(e.message); });
+  }
+
+  function post(path, body) {
+    say("Saving…");
+    return api("POST", path, body).then(function (res) {
+      var parts = Object.keys(res).map(function (k) { return res[k].length + " " + k; });
+      say(parts.join(", "));
+      load();
+    }).catch(function (e) { say(e.message); });
+  }
+
+  function decide(kind) {
+    var ids = selected();
+    if (!ids.length) { say("Select at least one row."); return; }
+    if (state.tab === "candidates") {
+      post("/candidates/decide", kind === "a" ? { approve: ids } : { reject: ids });
+    } else if (state.tab === "categories") {
+      var nums = ids.map(Number);
+      post("/categories/decide", kind === "a" ? { accept: nums } : { reject: nums });
+    }
+  }
+
+  function switchTab(name) {
+    state.tab = name; state.offset = 0;
+    Array.prototype.forEach.call(document.querySelectorAll("[role=tab]"), function (t) {
+      t.setAttribute("aria-selected", String(t.getAttribute("data-tab") === name));
+    });
+    load();
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll("[role=tab]"), function (t) {
+    t.addEventListener("click", function () { switchTab(t.getAttribute("data-tab")); });
+  });
+
+  document.addEventListener("keydown", function (e) {
+    var tag = (e.target.tagName || "").toLowerCase();
+    if (e.ctrlKey || e.metaKey || e.altKey || tag === "select" || tag === "input" && e.target.type !== "checkbox") return;
+    var rows = panel.querySelectorAll("tbody tr");
+    if (e.key === "j" && state.row < rows.length - 1) { state.row++; markRow(); }
+    else if (e.key === "k" && state.row > 0) { state.row--; markRow(); }
+    else if (e.key === "x" && rows[state.row]) {
+      var box = rows[state.row].querySelector("input[type=checkbox]");
+      if (box) box.checked = !box.checked;
+    }
+    else if (e.key === "a" || e.key === "r") { if (state.tab !== "audit") decide(e.key); }
+    else if (e.key === "n") page(1);
+    else if (e.key === "p") page(-1);
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

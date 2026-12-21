@@ -14,6 +14,7 @@ from api.errors import global_exception_handler, http_exception_handler
 from api.middleware import CacheMiddleware, RequestSizeLimitMiddleware, SecurityHeadersMiddleware
 from api.ratelimit import RateLimitMiddleware, limiter, rate_limit_handler
 from api.routes import (
+    admin,
     categories,
     content,
     health,
@@ -77,6 +78,7 @@ def create_app() -> FastAPI:
     app.include_router(ml.router, prefix="/api")
     app.include_router(transparency.router, prefix="/api")
     app.include_router(health.router)
+    app.include_router(admin.router)
 
     @app.get("/")
     async def root() -> dict[str, str]:
