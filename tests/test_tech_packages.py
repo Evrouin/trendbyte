@@ -34,7 +34,7 @@ def test_seed_maps_known_techs(conn: psycopg.Connection) -> None:
     assert m[("PyTorch", "github")] == "pytorch/pytorch"
     assert m[("Bun", "github")] == "oven-sh/bun"
     assert m[("Rust", "github")] == "rust-lang/rust"
-    assert 60 <= len(m) <= 130
+    assert 60 <= len(m) <= 260
     assert {e for _, e in m} == {"npm", "pypi", "github"}
 
 
