@@ -40,7 +40,9 @@ def _sign(ts: int, method: str = "GET", path: str = "/api/trends", secret: str =
 @pytest.fixture(autouse=True)
 def _env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TRUSTED_PROXY_HOPS", raising=False)
+    monkeypatch.delenv("CLIENT_IP_HEADER", raising=False)
     monkeypatch.setattr(security, "HMAC_SECRET", "")
+    monkeypatch.setattr(security, "HMAC_SECRET_PREVIOUS", "")
 
 
 def test_no_headers_uses_peer() -> None:
@@ -156,3 +158,36 @@ def test_verify_signature_rejects_blank_inputs() -> None:
     assert not security.verify_signature("", "x", "GET", "/", SECRET)
     assert not security.verify_signature("abc", "x", "GET", "/", SECRET)
     assert not security.verify_signature(str(int(time.time())), "x", "GET", "/", "")
+
+
+def test_cf_connecting_ip_preferred_over_xff(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CLIENT_IP_HEADER", raising=False)
+    req = _request({"CF-Connecting-IP": "203.0.113.5", "X-Forwarded-For": "198.51.100.7"})
+    assert client_ip(req) == "203.0.113.5"
+
+
+def test_invalid_cf_header_falls_back_to_xff(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CLIENT_IP_HEADER", raising=False)
+    req = _request({"CF-Connecting-IP": "not-an-ip", "X-Forwarded-For": "198.51.100.7"})
+    assert client_ip(req) == "198.51.100.7"
+
+
+def test_empty_client_ip_header_disables_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLIENT_IP_HEADER", "")
+    req = _request({"CF-Connecting-IP": "203.0.113.5", "X-Forwarded-For": "198.51.100.7"})
+    assert client_ip(req) == "198.51.100.7"
+
+
+def test_signed_x_client_ip_beats_cf_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(security, "HMAC_SECRET", SECRET)
+    headers = _signed_headers("192.0.2.10") | {"CF-Connecting-IP": "203.0.113.5"}
+    assert client_ip(_request(headers)) == "192.0.2.10"
+
+
+def test_previous_secret_accepted_during_rotation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(security, "HMAC_SECRET", "new-secret")
+    monkeypatch.setattr(security, "HMAC_SECRET_PREVIOUS", SECRET)
+    headers = _signed_headers("192.0.2.10")
+    assert client_ip(_request(headers)) == "192.0.2.10"
+    monkeypatch.setattr(security, "HMAC_SECRET_PREVIOUS", "")
+    assert client_ip(_request(headers)) != "192.0.2.10"

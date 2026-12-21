@@ -22,7 +22,10 @@ trends_module = importlib.import_module("api.routes.trends")
 @pytest.fixture(autouse=True)
 def _env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(security, "HMAC_SECRET", "")
+    monkeypatch.setattr(security, "HMAC_SECRET_PREVIOUS", "")
     monkeypatch.delenv("TRUSTED_PROXY_HOPS", raising=False)
+    monkeypatch.setenv("CLIENT_IP_HEADER", "")
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
     monkeypatch.setenv("RATE_LIMIT", "3/minute")
     monkeypatch.setenv("RATE_LIMIT_HEAVY", "2/minute")
     limiter.reset()
@@ -136,3 +139,26 @@ def test_heavy_limit_applies_to_trend_detail(client: TestClient) -> None:
     ]
     assert statuses[2] == 429
     assert 429 not in statuses[:2]
+
+
+def test_disabled_by_default_never_limits(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("RATE_LIMIT_ENABLED")
+    for _ in range(6):
+        assert client.get("/api/trends/names", headers=_xff("203.0.113.9")).status_code != 429
+    for _ in range(4):
+        assert client.get("/api/correlations", headers=_xff("203.0.113.9")).status_code != 429
+
+
+def test_cloudflare_visitor_ip_is_the_key(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIENT_IP_HEADER", "CF-Connecting-IP")
+    edge = {"X-Forwarded-For": "198.51.100.7"}  # same Cloudflare edge for both visitors
+    for _ in range(3):
+        client.get("/api/trends/names", headers={**edge, "CF-Connecting-IP": "203.0.113.1"})
+    a = client.get("/api/trends/names", headers={**edge, "CF-Connecting-IP": "203.0.113.1"})
+    b = client.get("/api/trends/names", headers={**edge, "CF-Connecting-IP": "203.0.113.2"})
+    assert a.status_code == 429
+    assert b.status_code != 429

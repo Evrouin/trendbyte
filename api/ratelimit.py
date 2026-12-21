@@ -28,6 +28,11 @@ DEFAULT_HEAVY_LIMIT = "30/minute"
 EXEMPT_PATHS = frozenset({"/", "/health", "/docs", "/openapi.json", "/redoc"})
 
 
+def enabled() -> bool:
+    """Off unless RATE_LIMIT_ENABLED is true: verify client IPs in prod before enforcing."""
+    return os.environ.get("RATE_LIMIT_ENABLED", "").strip().lower() in ("1", "true", "yes")
+
+
 def default_limit() -> str:
     return os.environ.get("RATE_LIMIT") or DEFAULT_LIMIT
 
@@ -48,6 +53,8 @@ def reset_heavy_limit() -> None:
 
 
 def enforce_heavy_limit(request: Request) -> None:
+    if not enabled():
+        return
     item = parse(heavy_limit())
     key = client_ip(request)
     if not _heavy_strategy.hit(item, "heavy", key):
@@ -87,6 +94,6 @@ class RateLimitMiddleware(SlowAPIMiddleware):
     """SlowAPIMiddleware that skips health checks and API docs."""
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        if request.url.path in EXEMPT_PATHS:
+        if not enabled() or request.url.path in EXEMPT_PATHS:
             return await call_next(request)
         return await super().dispatch(request, call_next)
