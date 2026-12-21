@@ -136,6 +136,9 @@ python -m src.pipeline.health_check                # Data and model health (exit
 | RATE_LIMIT | No | Per-client limit for all endpoints, default `120/minute` (dashboard pages fire several requests per view) |
 | RATE_LIMIT_HEAVY | No | Stricter per-client limit for `/api/trends/{name}` and `/api/correlations`, default `30/minute` |
 | TRUSTED_PROXY_HOPS | No | Number of proxies that append to `X-Forwarded-For`, default `1` (Render). `0` ignores the header |
+| RATE_LIMIT_ENABLED | No | `true` to enforce rate limits; off by default until client IPs are verified in production |
+| CLIENT_IP_HEADER | No | Header carrying the visitor IP from the CDN, default `CF-Connecting-IP` (Cloudflare). Empty disables it |
+| HMAC_SECRET_PREVIOUS | No | Previous signing secret, accepted alongside `HMAC_SECRET` only while rotating; remove afterwards |
 | TWITTER_API_KEY | No | X API consumer key |
 | TWITTER_API_SECRET | No | X API consumer secret |
 | TWITTER_ACCESS_TOKEN | No | X API access token |
@@ -143,7 +146,7 @@ python -m src.pipeline.health_check                # Data and model health (exit
 
 ## Rate limits
 
-Requests are limited per client IP (`RATE_LIMIT`, and `RATE_LIMIT_HEAVY` for the two heavy endpoints; heavy-endpoint requests also count toward `RATE_LIMIT`). `/`, `/health`, `/docs`, `/redoc` and `/openapi.json` are never limited. Counters are in memory, so each API instance keeps its own budget.
+Enforcement is off unless `RATE_LIMIT_ENABLED=true`. When enabled, requests are limited per client IP (`RATE_LIMIT`, and `RATE_LIMIT_HEAVY` for the two heavy endpoints; heavy-endpoint requests also count toward `RATE_LIMIT`). `/`, `/health`, `/docs`, `/redoc` and `/openapi.json` are never limited. Counters are in memory, so each API instance keeps its own budget.
 
 An exceeded limit returns `429` with the usual error shape and the seconds until the window resets:
 
@@ -158,8 +161,11 @@ Content-Type: application/json
 Client IP resolution, in order:
 
 1. Valid HMAC signature plus a syntactically valid `X-Client-IP` header: that IP. A server-side proxy (the Nuxt dashboard server) must sign each request and forward the end user's IP in `X-Client-IP`; otherwise all users share the proxy's budget. The header is ignored on unsigned requests.
-2. `X-Forwarded-For`, counting from the right: the `TRUSTED_PROXY_HOPS`-th entry from the end. The right-most entry is added by Render's proxy and is the real connecting client. Left entries are supplied by the caller and can be spoofed, so they are never used.
-3. The socket peer address, then `unknown`.
+2. `CLIENT_IP_HEADER` (default `CF-Connecting-IP`). The API is served through Cloudflare, which sets this header to the visitor's IP; behind Cloudflare the right-most `X-Forwarded-For` entry is a Cloudflare edge shared by many visitors. A caller that reaches the Render origin directly can set this header, so restrict the origin to Cloudflare.
+3. `X-Forwarded-For`, counting from the right: the `TRUSTED_PROXY_HOPS`-th entry from the end. Left entries are supplied by the caller and can be spoofed, so they are never used.
+4. The socket peer address, then `unknown`.
+
+Rotating `HMAC_SECRET` without a 401 window: set `HMAC_SECRET` to the new secret and `HMAC_SECRET_PREVIOUS` to the old one, switch every client to the new secret, then remove `HMAC_SECRET_PREVIOUS`.
 
 ## Scheduling
 
