@@ -4,6 +4,7 @@ import asyncio
 from typing import Any
 
 import psycopg
+import pytest
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
@@ -239,3 +240,22 @@ def test_signal_reasons_need_supporting_values() -> None:
     ]
     # a signal that did not push the score up is not a reason
     assert reasons_from_contributions(f, {"npm_dl7_ratio": -0.5, "stars_gain7": 0.01}) == []
+
+
+@pytest.mark.parametrize(
+    ("days", "expected"),
+    [
+        (0, ["New: first seen 0 days ago"]),
+        (1, ["New: first seen 1 day ago"]),
+        (29, ["New: first seen 29 days ago"]),
+        (30, []),
+        (59, []),
+        (60, ["Established: tracked for 2 months"]),
+        (400, ["Established: tracked for 13 months"]),
+    ],
+)
+def test_days_since_first_reason_wording(days: int, expected: list[str]) -> None:
+    from src.ml.explain import reasons_from_contributions
+
+    got = reasons_from_contributions({"days_since_first": days}, {"days_since_first": 0.5})
+    assert got == expected

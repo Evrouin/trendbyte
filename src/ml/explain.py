@@ -47,6 +47,10 @@ def _num(features: Mapping[str, Any], key: str) -> float:
     return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else 0.0
 
 
+ESTABLISHED_DAYS = 60
+NEW_DAYS = 30
+
+
 def _days(n: int) -> str:
     return "1 day" if n == 1 else f"{n} days"
 
@@ -131,7 +135,12 @@ def _feature_reason(name: str, f: Mapping[str, Any]) -> str | None:
     if name == "pct_mean7" and v >= MIN_ABOVE_AVERAGE_PCT and _num(f, "c7") > 0:
         return "Its posts get above-average engagement"
     if name == "days_since_first" and f.get(name) is not None and v >= 0:
-        return f"First seen {_days(int(v))} ago"
+        days = int(f[name])
+        if days >= ESTABLISHED_DAYS:
+            return f"Established: tracked for {days // 30} months"
+        if days < NEW_DAYS:
+            return f"New: first seen {_days(days)} ago"
+        return None
     if name == "max_stars28" and v >= 1:
         return f"Repo with {int(v):,} stars"
     if name.startswith("src7_") and v >= 1 and name[5:] in SOURCE_LABELS:
