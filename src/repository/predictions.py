@@ -19,7 +19,8 @@ class Predictions:
             origin = "(p.model_version IS NULL OR p.model_version LIKE 'rule:%%')"
         rows = await (
             await self._conn.execute(
-                "SELECT p.name, p.confidence, p.signals, p.url, p.predicted_at "
+                "SELECT p.name, p.confidence, p.signals, p.url, p.predicted_at, "
+                "p.model_version, p.features "
                 "FROM predictions p "
                 "WHERE p.status = 'active' AND " + origin + " AND " + approved_name("p.name") + " "
                 "ORDER BY p.predicted_at DESC, p.confidence DESC LIMIT %s",
@@ -27,6 +28,21 @@ class Predictions:
             )
         ).fetchall()
         return [dict(r) for r in rows]
+
+    async def active_base_rate(self, name: str = "trend") -> float | None:
+        """Prevalence of the active model's label A, or None when unavailable."""
+        row = await (
+            await self._conn.execute(
+                "SELECT metrics #>> '{metrics_A,prevalence}' AS prevalence "
+                "FROM model_registry WHERE name = %s AND is_active",
+                (name,),
+            )
+        ).fetchone()
+        try:
+            value = float(row["prevalence"]) if row and row["prevalence"] is not None else None
+        except ValueError:
+            return None
+        return value if value is not None and 0 < value <= 1 else None
 
     async def save(self, predictions: list[dict[str, Any]]) -> None:
         for p in predictions:
