@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 import requests
 
 from src.categorization.ner import extract_best_tech_name
@@ -18,6 +20,9 @@ INSTANCES = [
     "https://hachyderm.io",
 ]
 
+# (connect, read) seconds: a dead instance fails fast instead of stalling the run.
+REQUEST_TIMEOUT = (5, 10)
+
 HASHTAGS = ["programming", "python", "rust", "javascript", "ai", "machinelearning", "opensource"]
 
 
@@ -33,10 +38,10 @@ class MastodonCollector(BaseCollector):
         """Fetch trending posts from tech-focused Mastodon instances."""
         mentions: list[Mention] = []
 
-        for instance in INSTANCES:
-            mentions.extend(self._collect_trending(instance))
-            if len(mentions) >= 30:
-                break
+        # Instances are independent: fetch them concurrently, keep INSTANCES order.
+        with ThreadPoolExecutor(max_workers=len(INSTANCES)) as pool:
+            for batch in pool.map(self._collect_trending, INSTANCES):
+                mentions.extend(batch)
 
         logger.info("Collected %d mentions from %s", len(mentions), self.source_name)
         return mentions[:30]
@@ -47,7 +52,7 @@ class MastodonCollector(BaseCollector):
             response = requests.get(
                 f"{instance}/api/v1/trends/statuses",
                 params={"limit": "20"},
-                timeout=10,
+                timeout=REQUEST_TIMEOUT,
             )
 
             if response.status_code == 429:

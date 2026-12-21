@@ -53,3 +53,27 @@ def test_mastodon_handles_empty(mock_get: MagicMock):
     mock_get.return_value = MagicMock(status_code=200, json=lambda: [])
     mentions = MastodonCollector().collect()
     assert mentions == []
+
+
+def test_mastodon_fetches_instances_concurrently_in_order():
+    import time
+    from unittest.mock import MagicMock, patch
+
+    from src.collectors import mastodon_collector as mc
+
+    def fake_get(url, **kwargs):
+        time.sleep(0.3)
+        resp = MagicMock()
+        resp.status_code = 200
+        host = url.split("/")[2]
+        resp.json.return_value = [
+            {"content": "<p>Loving Python</p>", "url": f"https://{host}/1", "tags": []}
+        ]
+        return resp
+
+    start = time.monotonic()
+    with patch.object(mc.requests, "get", side_effect=fake_get) as get:
+        mentions = MastodonCollector().collect()
+    assert time.monotonic() - start < 0.8  # 3 instances x 0.3s would be 0.9s
+    assert [m.url.split("/")[2] for m in mentions] == [i.split("/")[2] for i in mc.INSTANCES]
+    assert all(c.kwargs["timeout"] == mc.REQUEST_TIMEOUT for c in get.call_args_list)
