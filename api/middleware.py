@@ -27,6 +27,6 @@ class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
 class CacheMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         response: Response = await call_next(request)
-        if request.method == "GET":
+        if request.method == "GET" and "Cache-Control" not in response.headers:
             response.headers["Cache-Control"] = "public, max-age=60"
         return response

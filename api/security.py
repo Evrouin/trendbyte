@@ -19,6 +19,12 @@ HMAC_SECRET_PREVIOUS = environ.get("HMAC_SECRET_PREVIOUS", "")
 MAX_AGE_SECONDS = 300  # 5 minutes
 
 SKIP_PATHS = ("/", "/docs", "/openapi.json", "/redoc", "/health")
+# The review admin is used from a browser and has its own token/session auth.
+SKIP_PREFIXES = ("/admin",)
+
+
+def is_skipped(path: str) -> bool:
+    return path in SKIP_PATHS or any(path == p or path.startswith(p + "/") for p in SKIP_PREFIXES)
 
 
 def verify_signature(timestamp: str, signature: str, method: str, path: str, secret: str) -> bool:
@@ -47,7 +53,7 @@ def verify_any(timestamp: str, signature: str, method: str, path: str) -> bool:
 
 class HMACMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        if not HMAC_SECRET or request.url.path in SKIP_PATHS:
+        if not HMAC_SECRET or is_skipped(request.url.path):
             return await call_next(request)
 
         timestamp = request.headers.get("X-Timestamp", "")
