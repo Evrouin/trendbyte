@@ -13,6 +13,9 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.responses import Response
 
 HMAC_SECRET = environ.get("HMAC_SECRET", "")
+# Set during a secret rotation so requests signed with the old secret keep working
+# until every client has switched; remove it afterwards.
+HMAC_SECRET_PREVIOUS = environ.get("HMAC_SECRET_PREVIOUS", "")
 MAX_AGE_SECONDS = 300  # 5 minutes
 
 SKIP_PATHS = ("/", "/docs", "/openapi.json", "/redoc", "/health")
@@ -31,6 +34,15 @@ def verify_signature(timestamp: str, signature: str, method: str, path: str, sec
     message = f"{timestamp}{method}{path}"
     expected = hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(signature, expected)
+
+
+def verify_any(timestamp: str, signature: str, method: str, path: str) -> bool:
+    """True when the request is signed with the current or (during rotation) previous secret."""
+    return any(
+        verify_signature(timestamp, signature, method, path, secret)
+        for secret in (HMAC_SECRET, HMAC_SECRET_PREVIOUS)
+        if secret
+    )
 
 
 class HMACMiddleware(BaseHTTPMiddleware):
@@ -52,9 +64,7 @@ class HMACMiddleware(BaseHTTPMiddleware):
         if abs(time.time() - ts) > MAX_AGE_SECONDS:
             return JSONResponse({"error": "Request expired"}, status_code=401)
 
-        if not verify_signature(
-            timestamp, signature, request.method, request.url.path, HMAC_SECRET
-        ):
+        if not verify_any(timestamp, signature, request.method, request.url.path):
             return JSONResponse({"error": "Invalid signature"}, status_code=401)
 
         return await call_next(request)
