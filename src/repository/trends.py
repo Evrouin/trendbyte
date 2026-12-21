@@ -8,12 +8,15 @@ from src.catalog_sql import approved_name
 from src.score_version import CURRENT_SCORE_VERSION
 
 
-def _slug_sql(column: str) -> str:
-    """SQL form of the URL slug rule used by the dashboard (trusted column literal)."""
-    return (
-        f"LOWER(REPLACE(REPLACE(REPLACE(REPLACE({column}, '#', 'sharp'), '++', 'plusplus'), "
-        "'.', '-'), ' ', '-'))"
-    )
+def _slug_sql(column: str, dots: bool = True) -> str:
+    """SQL form of the URL slug rule used by the dashboard (trusted column literal).
+
+    The dashboard keeps dots ('asp.net-core'); `dots=True` also maps them to '-' for older links.
+    """
+    inner = f"REPLACE(REPLACE({column}, '#', 'sharp'), '++', 'plusplus')"
+    if dots:
+        inner = f"REPLACE({inner}, '.', '-')"
+    return f"LOWER(REPLACE({inner}, ' ', '-'))"
 
 
 def _trunc(granularity: str) -> str:
@@ -56,10 +59,11 @@ class Trends:
                 await self._conn.execute(
                     "SELECT name, mentions, score, growth_pct, sources, top_url, calculated_at, "
                     "score_version, details "
-                    "FROM trends WHERE " + _slug_sql("name") + " = LOWER(%s) "
+                    "FROM trends WHERE (" + _slug_sql("name") + " = LOWER(%s) "
+                    "OR " + _slug_sql("name", dots=False) + " = LOWER(%s)) "
                     "AND score_version = %s AND " + approved_name("name") + " "
                     "ORDER BY calculated_at DESC LIMIT 1",
-                    (name, CURRENT_SCORE_VERSION),
+                    (name, name, CURRENT_SCORE_VERSION),
                 )
             ).fetchone()
         return dict(row) if row else None
@@ -88,9 +92,12 @@ class Trends:
                 "SELECT tn.id, tn.canonical_name AS name FROM tech_aliases ta "
                 "JOIN tech_names tn ON tn.id = ta.tech_id "
                 "WHERE ta.status = 'approved' "
-                "AND (ta.alias = LOWER(%s) OR " + _slug_sql("ta.alias") + " = LOWER(%s)) "
+                "AND (ta.alias = LOWER(%s) OR "
+                + _slug_sql("ta.alias", dots=False)
+                + " = LOWER(%s) "
+                "OR " + _slug_sql("ta.alias") + " = LOWER(%s)) "
                 "ORDER BY (ta.alias = LOWER(%s)) DESC, ta.id LIMIT 1",
-                (name, name, name),
+                (name, name, name, name),
             )
         ).fetchone()
         return dict(row) if row else None

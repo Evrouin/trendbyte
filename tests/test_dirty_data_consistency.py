@@ -63,6 +63,9 @@ def seed(url: str) -> None:
         alpha = _tech(c, "Alpha")
         beta = _tech(c, "Beta", "betalias")
         gamma = _tech(c, "Gamma", status="candidate")
+        _tech(c, "Dot.Net Core")
+        _tech(c, "Foo#")
+        _tech(c, "Bar++")
         for w, n in enumerate([1, 3, 2, 5, 4, 6]):
             for tech, name in ((alpha, "Alpha"), (beta, "Beta")):
                 for i in range(n):
@@ -150,6 +153,18 @@ def test_detail_without_trend_row_is_200_and_honest(client: TestClient) -> None:
         assert all(h["calculated_at"] for h in body["history"])
     monthly = client.get("/api/trends/beta?granularity=monthly").json()["history"]
     assert sum(h["mentions"] for h in monthly) == 12
+
+
+def test_path_resolves_by_dashboard_slug(client: TestClient) -> None:
+    for path_name, canonical in (
+        ("dot.net-core", "Dot.Net Core"),
+        ("dot-net-core", "Dot.Net Core"),
+        ("foosharp", "Foo#"),
+        ("barplusplus", "Bar++"),
+    ):
+        body = client.get(f"/api/trends/{path_name}").json()
+        assert body["trend"]["name"] == canonical
+        assert body["in_trends"] is False
 
 
 def test_detail_with_trend_row_reports_in_trends(client: TestClient) -> None:
