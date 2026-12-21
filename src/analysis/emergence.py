@@ -49,6 +49,7 @@ from typing import Any
 
 import psycopg
 from psycopg.rows import tuple_row
+from psycopg.types.json import Jsonb
 
 from src.catalog_sql import approved_name
 from src.infra.logger import Logger
@@ -82,14 +83,29 @@ class _Agg:
     sources: set[str] = field(default_factory=set)
 
 
-def _raw_score(agg: _Agg, baseline_weekly: float) -> float:
-    lift = math.log2((agg.recent + SMOOTHING) / (baseline_weekly + SMOOTHING))
-    if lift <= 0:
-        return 0.0
+def _components(agg: _Agg, baseline_weekly: float, volume_factor: float) -> dict[str, Any]:
+    """Every input of the score for one tech; `raw` is 0 when there is no positive lift."""
+    expected = baseline_weekly * volume_factor
+    lift = math.log2((agg.recent + SMOOTHING) / (expected + SMOOTHING))
     volume = agg.recent / (agg.recent + VOLUME_HALF)
     diversity = 0.5 + 0.5 * min(len(agg.sources), DIVERSITY_FULL) / DIVERSITY_FULL
     pct = agg.pct_weighted / agg.pct_weight if agg.pct_weight else 0.0
-    return lift * volume * diversity * (0.5 + 0.5 * pct)
+    quality = 0.5 + 0.5 * pct
+    raw = max(lift, 0.0) * volume * diversity * quality
+    return {
+        "recent_mentions": agg.recent,
+        "previous_mentions": agg.previous,
+        "baseline_weekly": baseline_weekly,
+        "expected_weekly": expected,
+        "volume_factor": volume_factor,
+        "lift": lift,
+        "volume_weight": volume,
+        "diversity": diversity,
+        "quality": quality,
+        "sources": sorted(agg.sources),
+        "active_days": agg.active_days,
+        "raw": raw,
+    }
 
 
 def _aggregate(
@@ -159,18 +175,18 @@ def score_day(conn: psycopg.Connection[Any], day: date, top_k: int = 10) -> list
     total_previous = sum(a.previous for a in aggs.values())
     v_b = total_recent / total_baseline if total_baseline > 0 else 1.0
     v_p = total_recent / total_previous if total_previous > 0 else 1.0
-    ranked: list[tuple[float, int, str, int]] = []
+    ranked: list[tuple[float, int, str, int, dict[str, Any]]] = []
     for tech_id, a in aggs.items():
         if a.recent < MIN_RECENT or a.active_days < MIN_ACTIVE_DAYS:
             continue
-        raw = _raw_score(a, a.baseline * RECENT_DAYS / baseline_days * v_b)
-        if raw > 0:
-            ranked.append((raw, a.recent, names[tech_id], tech_id))
+        comp = _components(a, a.baseline * RECENT_DAYS / baseline_days, v_b)
+        if comp["raw"] > 0:
+            ranked.append((comp["raw"], a.recent, names[tech_id], tech_id, comp))
     ranked.sort(key=lambda x: (-x[0], -x[1], x[2]))
     top = ranked[:top_k]
     urls = _top_urls(conn, day, [t[3] for t in top])
     rows: list[TrendRow] = []
-    for raw, _, name, tech_id in top:
+    for raw, _, name, tech_id, comp in top:
         a = aggs[tech_id]
         expected = a.previous * v_p
         growth = (a.recent - expected) / max(expected, 1) * 100
@@ -182,6 +198,7 @@ def score_day(conn: psycopg.Connection[Any], day: date, top_k: int = 10) -> list
                 score=round(100 * (1 - math.exp(-raw / SCALE)), 1),
                 sources=sorted(a.sources),
                 top_url=urls.get(tech_id, ""),
+                details=comp,
             )
         )
     return rows
@@ -204,22 +221,29 @@ def backfill(conn: psycopg.Connection[Any], start: date, end: date, top_k: int =
     while d <= end:
         delete_day(conn, d)
         calculated_at = datetime(d.year, d.month, d.day, 23, 59, tzinfo=UTC)
-        for t in score_day(conn, d, top_k):
-            conn.execute(
-                "INSERT INTO trends (name, mentions, growth_pct, score, sources, top_url, "
-                "calculated_at, score_version) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                (
-                    t.name,
-                    t.mentions,
-                    t.growth_pct,
-                    t.score,
-                    t.sources,
-                    t.top_url,
-                    calculated_at,
-                    CURRENT_SCORE_VERSION,
-                ),
-            )
-            total += 1
+        trends = score_day(conn, d, top_k)
+        if trends:
+            with conn.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO trends (name, mentions, growth_pct, score, sources, top_url, "
+                    "calculated_at, score_version, details) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    [
+                        (
+                            t.name,
+                            t.mentions,
+                            t.growth_pct,
+                            t.score,
+                            t.sources,
+                            t.top_url,
+                            calculated_at,
+                            CURRENT_SCORE_VERSION,
+                            Jsonb(t.details) if t.details is not None else None,
+                        )
+                        for t in trends
+                    ],
+                )
+            total += len(trends)
         d += timedelta(days=1)
     logger.info("Backfilled emergence trends %s..%s: %d rows", start, end, total)
     return total

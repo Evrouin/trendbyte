@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class Trend:
     score: float
     sources: list[str] = field(default_factory=list)
     top_url: str = ""
+    details: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

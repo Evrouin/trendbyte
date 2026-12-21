@@ -7,6 +7,7 @@ from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from src.infra.logger import Logger
 from src.models import Mention, Post, Trend
@@ -56,7 +57,7 @@ class DatabaseGateway:
             for t in trends:
                 conn.execute(
                     "INSERT INTO trends (name, mentions, growth_pct, score, sources, top_url, "
-                    "score_version) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    "score_version, details) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         t.name,
                         t.mentions,
@@ -65,6 +66,7 @@ class DatabaseGateway:
                         t.sources,
                         t.top_url,
                         score_version,
+                        Jsonb(t.details) if t.details is not None else None,
                     ),
                 )
             conn.commit()
