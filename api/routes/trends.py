@@ -196,9 +196,21 @@ async def get_trend_detail(
         granularity = "weekly"
 
     current = await repo.get_by_name(name)
-    resolved_name = current["name"] if current else name
+    tech = await repo.resolve_tech(current["name"] if current else name)
+    if not current and tech:
+        current = await repo.get_by_name(tech["name"])
+    if not current and not tech:
+        raise HTTPException(status_code=404, detail="Trend not found")
 
-    history = await repo.get_history(resolved_name, granularity)
+    in_trends = current is not None
+    if current:
+        resolved_name = current["name"]
+        history = await repo.get_history(resolved_name, granularity)
+    else:
+        assert tech is not None
+        resolved_name = tech["name"]
+        current = await repo.get_recent_activity(tech["id"], resolved_name)
+        history = await repo.get_activity_history(tech["id"], granularity)
 
     posts = await (
         await conn.execute(
@@ -223,9 +235,6 @@ async def get_trend_detail(
         )
     ).fetchall()
 
-    if not current:
-        raise HTTPException(status_code=404, detail="Trend not found")
-
     lifecycle: dict[str, Any] = {}
     try:
         from src.analysis.lifecycle import predict_lifecycle
@@ -239,7 +248,7 @@ async def get_trend_detail(
     related_list = [{"name": to_display_name(r["name"]), "score": r["score"]} for r in related]
     try:
         correlated = await correlations_cached()
-        name_lower = name.lower()
+        name_lower = (tech["name"] if tech else resolved_name).lower()
         seen = {r["name"].lower() for r in related_list}
         for pair in correlated:
             other = (
@@ -257,6 +266,7 @@ async def get_trend_detail(
     trend = {k: v for k, v in current.items() if k != "details"}
 
     return {
+        "in_trends": in_trends,
         "trend": trend,
         "breakdown": breakdown,
         "explanation": explain_breakdown(breakdown),
