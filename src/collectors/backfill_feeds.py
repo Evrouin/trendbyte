@@ -1,10 +1,12 @@
 """Backfill targeted feeds from APIs that expose history.
 
-    python -m src.collectors.backfill_feeds --since 2026-03-01 [--feeds devto:tag:security ...]
+    python -m src.collectors.backfill_feeds --since 2026-03-01 [--feeds lobsters:tag:security ...]
 
-Covers Dev.to tags, Stack Overflow tags, Lobste.rs tag pages and Hacker News keyword
-searches. Reddit, Mastodon and GitHub search have no usable history, so those feeds
-warm up for 28 days instead (see `src.features.daily_stats.WARMUP_DAYS`).
+Covers Stack Overflow tags, Lobste.rs tag pages and Hacker News keyword searches. Reddit,
+Mastodon and GitHub search have no usable history, and Dev.to tags are too large to fetch
+completely (about 500 articles a day on `security`, and its `top` listing never runs out of
+in-range pages), so those feeds warm up for 28 days instead
+(see `src.features.daily_stats.WARMUP_DAYS`).
 
 Mentions are saved with their publication time through the normal save and linking path.
 A feed gets `feeds.backfilled_from = since` only when its whole range was fetched (no
@@ -27,11 +29,6 @@ import requests
 
 from src.categorization.ner import extract_best_tech_name
 from src.collectors import make_mention
-from src.collectors.devto_collector import (
-    TAGS as DEVTO_TAGS,
-    article_to_mention,
-    tag_feed as devto_feed,
-)
 from src.collectors.lobsters_collector import (
     TAGS as LOBSTERS_TAGS,
     story_to_mention,
@@ -49,7 +46,6 @@ from src.utils import CollectorError, RateLimitError, retry
 
 logger = Logger.get(__name__)
 
-DEVTO_API = "https://dev.to/api/articles"
 SO_API = "https://api.stackexchange.com/2.3/questions"
 LOBSTERS_PAGE_URL = "https://lobste.rs/t/{tag}/page/{page}.json"
 HN_SEARCH_BY_DATE = "https://hn.algolia.com/api/v1/search_by_date"
@@ -111,28 +107,6 @@ def _stamp(mention: Mention, when: datetime) -> Mention:
 
 def _parse_time(value: str) -> datetime:
     return datetime.fromisoformat(value).astimezone(UTC)
-
-
-def fetch_devto(tag: str, since: date, until: date, max_pages: int) -> FeedResult:
-    """Dev.to articles of a tag, newest within the range, paged until an empty page."""
-    days = max(1, (datetime.now(UTC).date() - since).days + 1)
-    result = FeedResult(complete=False)
-    for page in range(1, max_pages + 1):
-        articles = _get(
-            DEVTO_API,
-            {"tag": tag, "top": str(days), "per_page": "100", "page": str(page)},
-        )
-        if not articles:
-            result.complete = True
-            break
-        for article in articles:
-            published = _parse_time(article["published_at"])
-            if not _start(since) <= published < _start(until + timedelta(days=1)):
-                continue
-            mention = article_to_mention(article, devto_feed(tag))
-            if mention:
-                result.mentions.append(_stamp(mention, published))
-    return result
 
 
 def fetch_stackoverflow(tag: str, since: date, until: date, max_pages: int) -> FeedResult:
@@ -246,8 +220,6 @@ def fetch_hackernews(keyword: str, since: date, until: date, max_pages: int) -> 
 def _registry() -> dict[str, tuple[str, Fetcher]]:
     """feed name -> (source, fetcher(since, until, max_pages))."""
     reg: dict[str, tuple[str, Fetcher]] = {}
-    for t in DEVTO_TAGS:
-        reg[devto_feed(t)] = ("devto", partial(fetch_devto, t))
     for t in SO_TAGS:
         reg[so_feed(t)] = ("stackoverflow", partial(fetch_stackoverflow, t))
     for t in LOBSTERS_TAGS:

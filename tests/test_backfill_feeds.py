@@ -10,6 +10,7 @@ import psycopg
 import pytest
 
 from src.collectors import backfill_feeds as bf
+from src.collectors.devto_collector import article_to_mention
 
 SINCE = date(2026, 3, 1)
 UNTIL = date(2026, 3, 31)
@@ -28,34 +29,6 @@ def devto(i: int, published: str) -> dict[str, Any]:
         "positive_reactions_count": 3,
         "published_at": published,
     }
-
-
-def test_devto_pages_until_empty_and_filters_range() -> None:
-    pages = {
-        "1": [devto(1, "2026-03-10T12:00:00Z"), devto(2, "2026-02-01T00:00:00Z")],
-        "2": [devto(3, "2026-03-20T08:30:00Z")],
-        "3": [],
-    }
-    seen: list[dict[str, str]] = []
-
-    def fake_get(url: str, params: dict[str, str] | None = None) -> Any:
-        assert params is not None
-        seen.append(params)
-        return pages[params["page"]]
-
-    with patch.object(bf, "_get", side_effect=fake_get):
-        result = bf.fetch_devto("security", SINCE, UNTIL, max_pages=10)
-    assert result.complete
-    assert [p["page"] for p in seen] == ["1", "2", "3"]
-    assert all(p["tag"] == "security" and p["per_page"] == "100" for p in seen)
-    assert [m.url for m in result.mentions] == ["https://dev.to/p/1", "https://dev.to/p/3"]
-    assert {m.feed for m in result.mentions} == {"devto:tag:security"}
-    assert result.mentions[0].collected_at == datetime(2026, 3, 10, 12, tzinfo=UTC)
-
-
-def test_devto_page_cap_marks_incomplete() -> None:
-    with patch.object(bf, "_get", return_value=[devto(1, "2026-03-10T12:00:00Z")]):
-        assert not bf.fetch_devto("web3", SINCE, UNTIL, max_pages=2).complete
 
 
 def so_item(i: int, created: datetime) -> dict[str, Any]:
@@ -162,7 +135,7 @@ def test_hackernews_pages_each_window() -> None:
 
 def test_registry_covers_feeds_and_cli_rejects_unknown() -> None:
     names = set(bf.BACKFILLABLE_FEEDS)
-    assert "devto:tag:security" in names and "stackoverflow:tag:solidity" in names
+    assert "devto:tag:security" not in names and "stackoverflow:tag:solidity" in names
     assert "lobsters:tag:games" in names and "hackernews:search:ethereum" in names
     assert not any(n.startswith(("reddit", "mastodon", "github")) for n in names)
     with pytest.raises(ValueError):
@@ -175,8 +148,8 @@ def test_run_saves_links_marks_backfilled_and_is_idempotent(db_url: str) -> None
         mentions=[
             bf._stamp(m, datetime(2026, 3, d, 12, tzinfo=UTC))
             for d, m in [
-                (3, bf.article_to_mention(devto(1, "x"), feed)),
-                (4, bf.article_to_mention(devto(2, "x"), feed)),
+                (3, article_to_mention(devto(1, "x"), feed)),
+                (4, article_to_mention(devto(2, "x"), feed)),
             ]
             if m
         ]
@@ -219,7 +192,7 @@ def test_incomplete_backfill_is_not_marked(db_url: str) -> None:
 def test_backfilled_days_count_once_covered(db_url: str) -> None:
     feed = "devto:tag:gamedev"
     published = datetime(2026, 4, 5, 12, tzinfo=UTC)  # 35 days after `since`
-    mention = bf.article_to_mention(devto(1, "x"), feed)
+    mention = article_to_mention(devto(1, "x"), feed)
     assert mention is not None
     result = bf.FeedResult(mentions=[bf._stamp(mention, published)])
     with patch.object(
@@ -233,13 +206,15 @@ def test_backfilled_days_count_once_covered(db_url: str) -> None:
 
 def test_main_parses_arguments(db_url: str) -> None:
     with (
-        patch.object(bf, "run", return_value=bf.BackfillReport(saved={"devto:tag:web3": 4})) as run,
+        patch.object(
+            bf, "run", return_value=bf.BackfillReport(saved={"lobsters:tag:games": 4})
+        ) as run,
         patch("src.infra.config.Config.from_env", return_value=MagicMock(database_url="u")),
     ):
-        bf.main(["--since", "2026-03-01", "--feeds", "devto:tag:web3", "--no-stats"])
+        bf.main(["--since", "2026-03-01", "--feeds", "lobsters:tag:games", "--no-stats"])
     run.assert_called_once()
     args, kwargs = run.call_args
-    assert args[1] == date(2026, 3, 1) and args[3] == ["devto:tag:web3"]
+    assert args[1] == date(2026, 3, 1) and args[3] == ["lobsters:tag:games"]
     assert kwargs == {"rebuild_stats": False}
 
 
