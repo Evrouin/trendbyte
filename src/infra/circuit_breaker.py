@@ -20,6 +20,13 @@ class CircuitBreaker:
         self.failures = 0
         self.last_failure_time: float = 0
 
+    def is_blocking(self) -> bool:
+        """True when a call would be rejected right now (open and not yet recoverable)."""
+        return (
+            self.state == State.OPEN
+            and time.time() - self.last_failure_time < self.recovery_timeout
+        )
+
     def call(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         if self.state == State.OPEN:
             if time.time() - self.last_failure_time >= self.recovery_timeout:

@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+import os
 import sys
+import time
+import traceback
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from datetime import UTC, datetime
+from typing import Any
 
 from src.analysis import TrendScorer
 from src.analysis.rising_stars import RisingStarDetector
@@ -31,36 +38,109 @@ Logger.setup()
 logger = Logger.get(__name__)
 
 
+DEFAULT_COLLECTOR_TIMEOUT_SECONDS = 180.0
+MAX_COLLECTOR_WORKERS = 8
+
+# Threads of timed-out collectors that were abandoned (still running when collect_all returned).
+_abandoned_threads = 0
+
+
+def _collector_timeout() -> float:
+    raw = os.environ.get("COLLECTOR_TIMEOUT_SECONDS", "")
+    try:
+        value = float(raw) if raw else DEFAULT_COLLECTOR_TIMEOUT_SECONDS
+    except ValueError:
+        logger.warning("Invalid COLLECTOR_TIMEOUT_SECONDS=%r, using default", raw)
+        return DEFAULT_COLLECTOR_TIMEOUT_SECONDS
+    return value if value > 0 else DEFAULT_COLLECTOR_TIMEOUT_SECONDS
+
+
+def _timed(collector: BaseCollector, durations: dict[BaseCollector, float]) -> Callable[[], Any]:
+    def run_collector() -> list[Mention]:
+        t0 = time.monotonic()
+        try:
+            return collector.collect()
+        finally:
+            durations[collector] = time.monotonic() - t0
+
+    return run_collector
+
+
 def collect_all(
-    collectors: list[BaseCollector], breakers: dict[BaseCollector, CircuitBreaker]
+    collectors: list[BaseCollector],
+    breakers: dict[BaseCollector, CircuitBreaker],
+    timeout: float | None = None,
 ) -> list[Mention]:
-    """Run all collectors and aggregate mentions.
+    """Run all collectors concurrently and aggregate mentions in collector order.
 
     Each collector has its own breaker (keyed by instance), so one failing source
-    never opens another's circuit.
+    never opens another's circuit. Each collector gets a wall-clock budget (``timeout``
+    seconds, default env COLLECTOR_TIMEOUT_SECONDS or 180) measured from submission. A
+    collector over budget counts as a breaker failure and its late result is discarded.
+    Breakers are only touched from the calling thread, so a late worker cannot alter them.
     """
-    mentions: list[Mention] = []
+    global _abandoned_threads
+    if not collectors:
+        return []
+    budget = _collector_timeout() if timeout is None else timeout
+    executor = ThreadPoolExecutor(
+        max_workers=min(len(collectors), MAX_COLLECTOR_WORKERS),
+        thread_name_prefix="collector",
+    )
+    started = time.monotonic()
+    futures: dict[BaseCollector, Future[list[Mention]]] = {}
+    durations: dict[BaseCollector, float] = {}
     for collector in collectors:
-        name = collector.source_name
-        failed = False
+        if not breakers[collector].is_blocking():
+            futures[collector] = executor.submit(_timed(collector, durations))
 
-        def _collect(collector: BaseCollector = collector, name: str = name) -> list[Mention]:
-            nonlocal failed
-            try:
-                return collector.collect()
-            except Exception:
-                failed = True
-                logger.exception("Collector %s failed", name)
-                raise
+    mentions: list[Mention] = []
+    timed_out = False
+    try:
+        for collector in collectors:
+            name = collector.source_name
+            maybe_future = futures.get(collector)
+            if maybe_future is None:
+                logger.error("Collector %s skipped (circuit open)", name)
+                continue
+            pending: Future[list[Mention]] = maybe_future
+            failed = False
 
-        result = breakers[collector].call(_collect)
-        if result is None and not failed:
-            logger.error("Collector %s skipped (circuit open)", name)
-        elif result:
-            mentions.extend(result)
-            logger.info("Collected %d mentions from %s", len(result), name)
-        elif not failed:
-            logger.warning("Collected 0 mentions from %s", name)
+            def _await(future: Future[list[Mention]] = pending, name: str = name) -> list[Mention]:
+                nonlocal failed, timed_out
+                try:
+                    return future.result(timeout=max(0.0, started + budget - time.monotonic()))
+                except FutureTimeoutError:
+                    if future.done():  # the collector itself raised a TimeoutError
+                        failed = True
+                        logger.exception("Collector %s failed", name)
+                        raise
+                    failed = timed_out = True
+                    future.cancel()
+                    logger.error(
+                        "Collector %s timed out after %.1fs (budget %.1fs); result discarded",
+                        name,
+                        time.monotonic() - started,
+                        budget,
+                    )
+                    raise
+                except Exception:
+                    failed = True
+                    logger.exception("Collector %s failed", name)
+                    raise
+
+            result = breakers[collector].call(_await)
+            elapsed = durations.get(collector, time.monotonic() - started)
+            if result:
+                mentions.extend(result)
+                logger.info("Collected %d mentions from %s in %.1fs", len(result), name, elapsed)
+            elif not failed:
+                logger.warning("Collected 0 mentions from %s in %.1fs", name, elapsed)
+    finally:
+        # Never wait on a hung collector thread.
+        if timed_out:
+            _abandoned_threads += sum(1 for f in futures.values() if not f.done())
+        executor.shutdown(wait=False, cancel_futures=True)
     return mentions
 
 
@@ -286,4 +366,15 @@ def _register_new_techs(mentions: list, database_url: str) -> None:
 
 if __name__ == "__main__":
     dry = "--dry-run" in sys.argv
-    run(dry_run=dry)
+    exit_code = 0
+    try:
+        run(dry_run=dry)
+    except BaseException:
+        exit_code = 1
+        traceback.print_exc()
+        raise
+    finally:
+        if _abandoned_threads:
+            # Timed-out collector threads are non-daemon and would keep the process alive.
+            logging.shutdown()
+            os._exit(exit_code)
