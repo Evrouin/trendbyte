@@ -27,7 +27,6 @@ from limits.storage import MemoryStorage
 from limits.strategies import FixedWindowRateLimiter
 
 from api.client_ip import client_ip
-from api.ratelimit import enabled as rate_limit_enabled
 
 COOKIE_NAME = "tb_admin_session"
 SESSION_SECONDS = 12 * 60 * 60
@@ -119,9 +118,11 @@ def reset_admin_limit() -> None:
 
 
 def enforce_admin_limit(request: Request) -> None:
-    """Strict per-client limit on every admin route (including failed logins)."""
-    if not rate_limit_enabled():
-        return
+    """Strict per-client limit on every admin route (including failed logins).
+
+    Always on, independent of RATE_LIMIT_ENABLED: it is the brute-force guard for the
+    admin token, so it must not depend on the public API's rate-limit rollout.
+    """
     item = parse(admin_limit())
     key = client_ip(request)
     if not _strategy.hit(item, "admin", key):

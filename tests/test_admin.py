@@ -236,6 +236,15 @@ def test_failed_logins_are_rate_limited(
     assert codes == [401, 401, 429]
 
 
+def test_admin_limit_applies_even_when_public_rate_limits_are_off(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("RATE_LIMIT_ENABLED", raising=False)
+    monkeypatch.setenv("RATE_LIMIT_ADMIN", "2/minute")
+    codes = [client.post("/admin/login", data={"token": "x"}).status_code for _ in range(3)]
+    assert codes == [401, 401, 429]
+
+
 # ------------------------------------------------------------------ data
 
 
