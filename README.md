@@ -74,6 +74,8 @@ api/
 | `GET /api/content/weekly` | Weekly recap content |
 | `GET /api/content/monthly` | Monthly report content |
 
+Category coverage: `GET /api/categories` and `GET /api/trends/by-category` add a `coverage` object to each category (`techs`, `active_techs_30d`, `mentions_30d`, `trend_rows_90d`, `sufficient`, `reason`). A category is `sufficient: false` (limited data) when fewer than 5 of its technologies were active in the last 30 days or it had fewer than 50 linked mentions; `reason` says why in plain text. `GET /api/methodology` returns the thresholds and the same coverage under `categories`. Coverage grows as sources are added.
+
 ## ML Features
 
 - **Trend Scoring** — time-decayed, star-normalized, source-diversity-boosted scoring
