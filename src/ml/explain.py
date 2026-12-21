@@ -11,6 +11,8 @@ Feature meanings used here:
   nsrc7        distinct sources with a mention in the last 7 days
   pct_mean7    mean engagement percentile (0..1, within each source) of last week's posts
   days_since_first  days since the tech was first seen in the stats
+  npm_dl7_ratio, pypi_dl7_ratio  last week's downloads / the weekly average of the 28 days before
+  stars_gain7  GitHub stars gained over the last 7 days
 """
 
 from __future__ import annotations
@@ -107,6 +109,8 @@ SOURCE_LABELS = {
     "stackoverflow": "Stack Overflow",
 }
 
+DOWNLOAD_LABELS = {"npm_dl7_ratio": "npm", "pypi_dl7_ratio": "PyPI"}
+
 
 def _plural(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
@@ -132,6 +136,11 @@ def _feature_reason(name: str, f: Mapping[str, Any]) -> str | None:
         return f"Repo with {int(v):,} stars"
     if name.startswith("src7_") and v >= 1 and name[5:] in SOURCE_LABELS:
         return f"Active on {SOURCE_LABELS[name[5:]]}"
+    if name in DOWNLOAD_LABELS and v >= MIN_SUPPORTED_GROWTH:
+        return f"{DOWNLOAD_LABELS[name]} downloads up {round((v - 1) * 100)}% this week vs its monthly average"
+    if name == "stars_gain7" and v >= 1:
+        n = int(v)
+        return f"{n:,} new GitHub {'star' if n == 1 else 'stars'} this week"
     return None
 
 

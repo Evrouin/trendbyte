@@ -217,3 +217,25 @@ def test_reasons_from_contributions_only_state_supported_facts() -> None:
     assert reasons_from_contributions(None, contribs) == []
     up = reasons_from_contributions({"g3": 2.5, "c7": 1}, {"g3": 1.0, "c7": 0.5})
     assert up == ["Mentions up 150% in the last 3 days", "1 mention this week"]
+
+
+def test_signal_reasons_need_supporting_values() -> None:
+    from src.ml.explain import reasons_from_contributions
+
+    f = {"npm_dl7_ratio": 1.8, "pypi_dl7_ratio": 1.5, "stars_gain7": 1234, "has_package": 1}
+    c = {"npm_dl7_ratio": 0.9, "pypi_dl7_ratio": 0.5, "stars_gain7": 0.4, "has_package": 0.3}
+    assert reasons_from_contributions(f, c) == [
+        "npm downloads up 80% this week vs its monthly average",
+        "PyPI downloads up 50% this week vs its monthly average",
+        "1,234 new GitHub stars this week",
+    ]
+    weak = {"npm_dl7_ratio": 1.24, "pypi_dl7_ratio": 0.0, "stars_gain7": 0.0, "has_package": 1}
+    assert reasons_from_contributions(weak, c) == []
+    assert reasons_from_contributions({**weak, "stars_gain7": 1}, c) == [
+        "1 new GitHub star this week"
+    ]
+    assert reasons_from_contributions({**f, "npm_dl7_ratio": 1.25}, {"npm_dl7_ratio": 1.0}) == [
+        "npm downloads up 25% this week vs its monthly average"
+    ]
+    # a signal that did not push the score up is not a reason
+    assert reasons_from_contributions(f, {"npm_dl7_ratio": -0.5, "stars_gain7": 0.01}) == []
