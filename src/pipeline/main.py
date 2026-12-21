@@ -199,6 +199,18 @@ def _link_and_build_stats(db: DatabaseGateway, mention_ids: list[int]) -> None:
         build_day(conn, today)
 
 
+def _collect_signals(db: DatabaseGateway) -> None:
+    """Store today's npm/PyPI/GitHub adoption signals.
+
+    Single packages that fail are skipped inside the collector. It raises only when every
+    request of an ecosystem fails, so the daily job fails visibly then.
+    """
+    from src.features.signals import collect_signals
+
+    with db.connection() as conn:
+        collect_signals(conn, datetime.now(UTC).date())
+
+
 def _shadow_predict(database_url: str, top_n: int = 20) -> None:
     """Store today's top trend-model predictions (shadow mode). Failures propagate."""
     from src.ml.trend_model import shadow_predict
@@ -240,6 +252,7 @@ def run(dry_run: bool = False) -> None:
         new_ids = db.save_mentions_returning_ids(mentions)
         _register_new_techs(mentions, config.database_url)
         _link_and_build_stats(db, new_ids)
+        _collect_signals(db)
 
     # Dry run has no database (so no tech_daily_stats): rank the raw mentions with the legacy
     # size-based scorer, for display only. Nothing is saved.
