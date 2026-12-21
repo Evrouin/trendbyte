@@ -7,6 +7,7 @@ Limits are read from the environment on each request so they can be changed in t
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 import time
@@ -21,7 +22,11 @@ from slowapi.middleware import SlowAPIMiddleware
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
-from api.client_ip import client_ip
+from api import security
+from api.client_ip import _client_ip_header, _trusted_hops, client_ip
+from api.origin import origin_locked
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_LIMIT = "120/minute"
 DEFAULT_HEAVY_LIMIT = "30/minute"
@@ -90,10 +95,73 @@ def rate_limit_handler(request: Request, exc: Exception) -> Response:
     )
 
 
+def _add_limit_headers(request: Request, response: Response) -> None:
+    """Set X-RateLimit-Limit/Remaining from the limit slowapi just checked.
+
+    slowapi's own `headers_enabled` needs `Limiter.init_app()`, which this app does not
+    use (without it every request fails with a KeyError), and it also adds Retry-After
+    and Reset headers that are not wanted on successful responses.
+    """
+    view_limit = getattr(request.state, "view_rate_limit", None)
+    try:
+        item, args = view_limit  # type: ignore[misc]
+        _, remaining = request.app.state.limiter.limiter.get_window_stats(item, *args)
+    except Exception:
+        return
+    response.headers["X-RateLimit-Limit"] = str(item.amount)
+    response.headers["X-RateLimit-Remaining"] = str(remaining)
+
+
+def settings_summary() -> str:
+    """One line with the effective settings. Booleans only for anything secret."""
+    return (
+        f"rate limiting: enabled={enabled()} default={default_limit()} heavy={heavy_limit()} "
+        f"client_ip_header={_client_ip_header() or '<none>'} trusted_hops={_trusted_hops()} "
+        f"hmac={bool(security.HMAC_SECRET)} hmac_previous={bool(security.HMAC_SECRET_PREVIOUS)} "
+        f"origin_lock={origin_locked()}"
+    )
+
+
+WINDOW_SECONDS = 300
+MAX_TRACKED_KEYS = 10_000
+
+
+class KeyStats:
+    """Per-window hit counts per rate-limit key. Only aggregates are ever logged."""
+
+    def __init__(self) -> None:
+        self._hits: dict[str, int] = {}
+        self._started = time.monotonic()
+
+    def record(self, key: str) -> None:
+        if key in self._hits or len(self._hits) < MAX_TRACKED_KEYS:
+            self._hits[key] = self._hits.get(key, 0) + 1
+        self._flush_if_due()
+
+    def _flush_if_due(self) -> None:
+        if time.monotonic() - self._started < WINDOW_SECONDS:
+            return
+        logger.info(
+            "rate limit keys last %ss: distinct=%s max_hits_per_key=%s",
+            WINDOW_SECONDS,
+            len(self._hits),
+            max(self._hits.values(), default=0),
+        )
+        self._hits = {}
+        self._started = time.monotonic()
+
+
+key_stats = KeyStats()
+
+
 class RateLimitMiddleware(SlowAPIMiddleware):
     """SlowAPIMiddleware that skips health checks and API docs."""
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         if not enabled() or request.url.path in EXEMPT_PATHS:
             return await call_next(request)
-        return await super().dispatch(request, call_next)
+        key_stats.record(client_ip(request))
+        response = await super().dispatch(request, call_next)
+        if response.status_code != 429:
+            _add_limit_headers(request, response)
+        return response

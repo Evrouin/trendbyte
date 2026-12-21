@@ -162,3 +162,64 @@ def test_cloudflare_visitor_ip_is_the_key(
     b = client.get("/api/trends/names", headers={**edge, "CF-Connecting-IP": "203.0.113.2"})
     assert a.status_code == 429
     assert b.status_code != 429
+
+
+def test_limited_routes_report_limit_and_remaining(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake() -> list[dict[str, Any]]:
+        return []
+
+    monkeypatch.setattr(trends_module, "correlations_cached", fake)
+    first = client.get("/api/correlations", headers=_xff("203.0.113.1"))
+    assert first.status_code == 200
+    assert first.headers["X-RateLimit-Limit"] == "3"
+    assert first.headers["X-RateLimit-Remaining"] == "2"
+    assert "Retry-After" not in first.headers
+    second = client.get("/api/correlations", headers=_xff("203.0.113.1"))
+    assert second.headers["X-RateLimit-Remaining"] == "1"
+
+
+def test_exempt_and_disabled_have_no_rate_limit_headers(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert "X-RateLimit-Limit" not in client.get("/health").headers
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    assert "X-RateLimit-Limit" not in client.get("/api/trends/names").headers
+
+
+def test_429_keeps_retry_after(client: TestClient) -> None:
+    for _ in range(3):
+        client.get("/api/trends/names", headers=_xff("203.0.113.1"))
+    resp = client.get("/api/trends/names", headers=_xff("203.0.113.1"))
+    assert resp.status_code == 429
+    assert 1 <= int(resp.headers["Retry-After"]) <= 60
+
+
+def test_startup_logs_effective_settings_without_secrets(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(security, "HMAC_SECRET", "hmac-value-xyz")
+    monkeypatch.setenv("ORIGIN_SECRET", "origin-value-xyz")
+    with caplog.at_level("INFO", logger="api.app"), TestClient(app_module.create_app()):
+        pass
+    line = next(r.getMessage() for r in caplog.records if "rate limiting:" in r.getMessage())
+    assert "enabled=True default=3/minute heavy=2/minute" in line
+    assert "hmac=True hmac_previous=False origin_lock=True" in line
+    assert "xyz" not in line
+
+
+def test_key_stats_log_aggregates_only(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from api import ratelimit
+
+    stats = ratelimit.KeyStats()
+    for key in ("203.0.113.1", "203.0.113.1", "203.0.113.2"):
+        stats.record(key)
+    monkeypatch.setattr(ratelimit, "WINDOW_SECONDS", 0)
+    with caplog.at_level("INFO", logger="api.ratelimit"):
+        stats.record("203.0.113.2")
+    msg = caplog.records[-1].getMessage()
+    assert "distinct=2 max_hits_per_key=2" in msg
+    assert "203.0.113" not in msg

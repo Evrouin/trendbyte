@@ -13,7 +13,7 @@ from api.database import close_pool, init_pool
 from api.errors import global_exception_handler, http_exception_handler
 from api.middleware import CacheMiddleware, RequestSizeLimitMiddleware, SecurityHeadersMiddleware
 from api.origin import OriginLockMiddleware
-from api.ratelimit import RateLimitMiddleware, limiter, rate_limit_handler
+from api.ratelimit import RateLimitMiddleware, limiter, rate_limit_handler, settings_summary
 from api.routes import (
     admin,
     categories,
@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    logger.info(settings_summary())
     try:
         await init_pool()
     except Exception:
