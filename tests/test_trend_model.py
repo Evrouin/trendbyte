@@ -93,6 +93,25 @@ def test_train_registers_and_promotes_over_baselines(seeded: str) -> None:
     assert a["pr_auc"] > out["baselines_A"]["count7"]["pr_auc"]
     assert a["pr_auc"] > 2 * a["prevalence"]
     assert 0 <= a["brier"] < 0.25
+    _assert_serving_reads_base_rate(seeded, a["prevalence"])
+
+
+def _assert_serving_reads_base_rate(url: str, prevalence: float) -> None:
+    """The API endpoints read the base rate from the registry row training actually wrote."""
+    import asyncio
+
+    from psycopg.rows import dict_row
+
+    from src.repository import Predictions
+    from src.transparency.track_record import _trend_base_rate
+
+    async def read() -> tuple[float | None, float | None]:
+        async with await psycopg.AsyncConnection.connect(url, row_factory=dict_row) as conn:
+            return await Predictions(conn).active_base_rate(), await _trend_base_rate(conn)
+
+    explain_rate, track_rate = asyncio.run(read())
+    assert explain_rate == pytest.approx(prevalence, abs=1e-4)
+    assert track_rate == pytest.approx(prevalence, abs=1e-4)
 
 
 def test_promotion_refused_when_model_is_worse(

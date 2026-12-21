@@ -33,7 +33,7 @@ class Predictions:
         """Prevalence of the active model's label A, or None when unavailable."""
         row = await (
             await self._conn.execute(
-                "SELECT metrics #>> '{metrics_A,prevalence}' AS prevalence "
+                "SELECT metrics #>> '{A,prevalence}' AS prevalence "
                 "FROM model_registry WHERE name = %s AND is_active",
                 (name,),
             )

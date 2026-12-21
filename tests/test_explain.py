@@ -111,7 +111,7 @@ def _seed_model(url: str, prevalence: float = 0.095, active: bool = True) -> Non
         c.execute(
             "INSERT INTO model_registry (name, version, metrics, params, artifact, artifact_format, is_active) "
             "VALUES ('trend', 1, %s, '{}', %s, 'npz', %s)",
-            (Jsonb({"metrics_A": {"prevalence": prevalence}}), b"x", active),
+            (Jsonb({"A": {"prevalence": prevalence}}), b"x", active),
         )
         c.commit()
 
