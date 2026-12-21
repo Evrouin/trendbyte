@@ -9,6 +9,7 @@ from psycopg import AsyncConnection
 
 from api.cache import cached
 from api.database import get_db
+from api.ratelimit import enforce_heavy_limit
 from src.catalog_sql import approved_name
 from src.repository import Trends
 from src.score_version import CURRENT_SCORE_VERSION
@@ -35,7 +36,7 @@ async def get_trends_repo(conn: AsyncConnection[dict[str, Any]] = Depends(get_db
     return Trends(conn)
 
 
-@router.get("/correlations")
+@router.get("/correlations", dependencies=[Depends(enforce_heavy_limit)])
 @cached
 async def get_correlations() -> dict[str, Any]:
     pairs = (await correlations_cached())[:20]
@@ -175,7 +176,7 @@ def explain_breakdown(details: dict[str, Any] | None) -> str | None:
     return "; ".join(parts) + "." if parts else None
 
 
-@router.get("/trends/{name}")
+@router.get("/trends/{name}", dependencies=[Depends(enforce_heavy_limit)])
 @cached
 async def get_trend_detail(
     name: str = Path(..., max_length=200),
