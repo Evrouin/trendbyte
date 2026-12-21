@@ -10,6 +10,12 @@ Labels (horizon h, default 7):
      Trends are matched to techs through approved aliases. B is -1 (unknown) if fewer
      than 4 of the h future days or fewer than 4 of the h past days have any trends run.
 Rows whose label window extends past `end` are excluded.
+
+Adoption signals come from `tech_signals_daily` (see `src/features/signals.py`). Downloads
+for a day are final only once it has ended (and PyPI lags), so features at t use download
+days <= t - SIGNAL_LAG_DAYS. GitHub stars are snapshots taken during the day, used up to t.
+A missing signal gives 0, and `has_package` is 0 when the tech has no signal rows in the
+window t-36..t.
 """
 
 from __future__ import annotations
@@ -37,6 +43,10 @@ SOURCES = (
     "stackoverflow",
 )
 HISTORY_DAYS = 28
+SIGNAL_LAG_DAYS = 2
+SIGNAL_LOOKBACK = SIGNAL_LAG_DAYS + 7 + 28  # oldest day a feature at t may read: t - 37
+STAR_FILL_DAYS = 2  # carry the last star snapshot over at most this many missing days
+STAR_WINDOW = 7
 MIN_TREND_DAYS = 4
 TOP_N = 10
 
@@ -56,6 +66,10 @@ FEATURE_NAMES: list[str] = [
     "max_stars28",
     "sentiment_mean7",
     "days_since_first",
+    "npm_dl7_ratio",
+    "pypi_dl7_ratio",
+    "stars_gain7",
+    "has_package",
 ]
 
 FloatArray = npt.NDArray[np.float64]
@@ -110,6 +124,71 @@ class _Panel:
         return self._cs[name]
 
 
+class _Signals:
+    """Dense per-tech signal arrays over [first, last]; indexes follow the stats panel's tech order."""
+
+    def __init__(self, first: date, last: date, n_techs: int) -> None:
+        self.first = first
+        n_days = (last - first).days + 1
+        self.npm = np.zeros((n_techs, n_days))
+        self.pypi = np.zeros((n_techs, n_days))
+        self.stars = np.full((n_techs, n_days), np.nan)
+        self.present = np.zeros((n_techs, n_days))
+        self._npm_cs = self._pypi_cs = self._present_cs = np.zeros((0, 0))
+
+    def finish(self) -> None:
+        """Carry stars forward over short gaps and build the prefix sums."""
+        filled = self.stars
+        for k in range(1, STAR_FILL_DAYS + 1):
+            gap = np.isnan(filled[:, k:])
+            filled[:, k:] = np.where(gap, filled[:, :-k], filled[:, k:])
+        self._npm_cs, self._pypi_cs = _cumsum(self.npm), _cumsum(self.pypi)
+        self._present_cs = _cumsum(self.present)
+
+    def ratio(self, cs: FloatArray, j: int) -> FloatArray:
+        """7d downloads / weekly average of the 28d before them, ending at day index j - lag."""
+        e = j - SIGNAL_LAG_DAYS
+        recent = _window(cs, e, -6, 0)
+        prior = _window(cs, e, -34, -7) / 4
+        out: FloatArray = np.where(prior > 0, recent / np.maximum(prior, 1e-9), 0.0)
+        return out
+
+    def stars_gain(self, j: int) -> FloatArray:
+        now, then = self.stars[:, j], self.stars[:, j - STAR_WINDOW]
+        out: FloatArray = np.where(np.isnan(now) | np.isnan(then), 0.0, np.maximum(now - then, 0.0))
+        return out
+
+    def has_package(self, j: int) -> FloatArray:
+        out: FloatArray = (_window(self._present_cs, j, -SIGNAL_LOOKBACK + 1, 0) > 0).astype(float)
+        return out
+
+
+def _load_signals(conn: psycopg.Connection[Any], panel: _Panel, last: date) -> _Signals:
+    """Signal arrays covering SIGNAL_LOOKBACK days before the panel start, up to `last`."""
+    first = panel.first - timedelta(days=SIGNAL_LOOKBACK)
+    sig = _Signals(first, last, len(panel.tech_index))
+    if panel.tech_index:
+        with conn.cursor(row_factory=tuple_row) as cur:
+            cur.execute(
+                "SELECT tech_id, day, ecosystem, value FROM tech_signals_daily "
+                "WHERE day BETWEEN %s AND %s AND tech_id = ANY(%s)",
+                (first, last, list(panel.tech_index)),
+            )
+            for tech_id, day, eco, value in cur.fetchall():
+                i, j = panel.tech_index[tech_id], (day - first).days
+                if eco == "npm":
+                    sig.npm[i, j] = value
+                elif eco == "pypi":
+                    sig.pypi[i, j] = value
+                elif eco == "github":
+                    sig.stars[i, j] = value
+                else:
+                    continue
+                sig.present[i, j] = 1
+    sig.finish()
+    return sig
+
+
 def _load_panel(conn: psycopg.Connection[Any], first: date, last: date) -> _Panel:
     with conn.cursor(row_factory=tuple_row) as cur:
         cur.execute(
@@ -148,7 +227,8 @@ def _candidates(panel: _Panel, j: int) -> IntArray:
     return out
 
 
-def _features(panel: _Panel, j: int, rows: IntArray) -> FloatArray:
+def _features(panel: _Panel, sig: _Signals, j: int, rows: IntArray) -> FloatArray:
+    sj = j + (panel.first - sig.first).days
     cs = panel.cs("count")
     c1, c3, c7 = (_window(cs, j, -k + 1, 0) for k in (1, 3, 7))
     c14, c28 = _window(cs, j, -13, 0), _window(cs, j, -27, 0)
@@ -171,6 +251,10 @@ def _features(panel: _Panel, j: int, rows: IntArray) -> FloatArray:
         _rolling_max(panel.stars, j, 28),
         _window(panel.cs("sent_sum"), j, -6, 0) / np.maximum(sent_n, 1),
         (j - panel.first_seen).astype(float),
+        sig.ratio(sig._npm_cs, sj),
+        sig.ratio(sig._pypi_cs, sj),
+        sig.stars_gain(sj),
+        sig.has_package(sj),
     ]
     return np.stack([c[rows] for c in cols], axis=1)
 
@@ -253,12 +337,13 @@ def features_for_day(
 ) -> tuple[FloatArray, Keys, list[str]]:
     """Features for scoring on `day` (no labels). Returns (X, keys, feature_names)."""
     panel = _load_panel(conn, day - timedelta(days=HISTORY_DAYS - 1), day)
+    sig = _load_signals(conn, panel, day)
     j = panel.day_index(day)
     rows = _candidates(panel, j)
     if not len(rows):
         return np.zeros((0, len(FEATURE_NAMES))), [], list(FEATURE_NAMES)
     keys = [(panel.tech_of[int(r)], day) for r in rows]
-    return _features(panel, j, rows), keys, list(FEATURE_NAMES)
+    return _features(panel, sig, j, rows), keys, list(FEATURE_NAMES)
 
 
 def build_dataset(
@@ -270,6 +355,7 @@ def build_dataset(
     """
     first = start - timedelta(days=HISTORY_DAYS - 1)
     panel = _load_panel(conn, first, end)
+    sig = _load_signals(conn, panel, end)
     label_b = LabelB(conn, first, end, horizon)
     cs = panel.cs("count")
 
@@ -282,7 +368,7 @@ def build_dataset(
         j = panel.day_index(d)
         rows = _candidates(panel, j)
         if len(rows):
-            xs.append(_features(panel, j, rows))
+            xs.append(_features(panel, sig, j, rows))
             past = _window(cs, j, -horizon + 1, 0)
             fut = _window(cs, j, 1, horizon)
             for r in rows:

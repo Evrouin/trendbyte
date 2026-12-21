@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
@@ -145,3 +145,89 @@ def test_features_for_day_matches_dataset_row(conn: psycopg.Connection) -> None:
 def test_empty_range(conn: psycopg.Connection) -> None:
     x, ya, yb, keys, names = build_dataset(conn, D0, D0 + timedelta(days=3))
     assert x.shape == (0, len(names)) and len(ya) == len(yb) == 0 and keys == []
+
+
+def add_signals(
+    conn: psycopg.Connection, name: str, eco: str, value: Callable[[int], int], lo: int, hi: int
+) -> None:
+    """One tech_signals_daily row per day offset in [lo, hi] (offsets from D0)."""
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO tech_signals_daily (tech_id, day, ecosystem, value) VALUES (%s,%s,%s,%s)",
+            [(tid(conn, name), D0 + timedelta(days=o), eco, value(o)) for o in range(lo, hi + 1)],
+        )
+
+
+def seed_signals(conn: psycopg.Connection) -> None:
+    # npm: 100/day, 200/day over the 7 download days that count at T (T-8..T-2 = offsets 5..11)
+    add_signals(conn, "Rust", "npm", lambda o: 200 if 5 <= o <= 11 else 100, -45, 20)
+    add_signals(conn, "Rust", "github", lambda o: 1000 + 5 * o, -45, 20)  # +35 stars in 7 days
+    add_signals(conn, "Go", "pypi", lambda o: 50, -45, 20)  # flat
+
+
+def test_signal_feature_values(conn: psycopg.Connection) -> None:
+    seed_spike(conn)
+    seed_signals(conn)
+    backfill(conn, D0, END)
+    x, _, _, keys, names = build_dataset(conn, T, END)
+    assert names[-4:] == ["npm_dl7_ratio", "pypi_dl7_ratio", "stars_gain7", "has_package"]
+    rust = dict(zip(names, x[keys.index((tid(conn, "Rust"), T))], strict=True))
+    assert rust["npm_dl7_ratio"] == pytest.approx(2.0)
+    assert rust["pypi_dl7_ratio"] == 0
+    assert rust["stars_gain7"] == 35
+    assert rust["has_package"] == 1
+    go = dict(zip(names, x[keys.index((tid(conn, "Go"), T))], strict=True))
+    assert go["pypi_dl7_ratio"] == pytest.approx(1.0)
+    assert go["npm_dl7_ratio"] == 0 and go["stars_gain7"] == 0 and go["has_package"] == 1
+
+
+def test_missing_signals_are_zero(conn: psycopg.Connection) -> None:
+    seed_spike(conn)
+    backfill(conn, D0, END)
+    x, _, _, keys, names = build_dataset(conn, T, END)
+    assert (x[:, -4:] == 0).all() and len(keys) > 0
+    # a single star snapshot gives no gain, and a young download series gives no ratio
+    add_signals(conn, "Rust", "github", lambda o: 900, 13, 13)
+    add_signals(conn, "Rust", "npm", lambda o: 100, 10, 13)
+    x, _, _, keys, names = build_dataset(conn, T, END)
+    f = dict(zip(names, x[keys.index((tid(conn, "Rust"), T))], strict=True))
+    assert f["stars_gain7"] == 0 and f["npm_dl7_ratio"] == 0 and f["has_package"] == 1
+
+
+def test_signal_features_do_not_see_the_future(conn: psycopg.Connection) -> None:
+    seed_spike(conn)
+    seed_signals(conn)
+    backfill(conn, D0, END)
+    x1, _, _, keys1, _ = build_dataset(conn, D0 + timedelta(days=7), END)
+    cut = (T - D0).days
+    conn.execute("DELETE FROM tech_signals_daily WHERE day > %s", (T,))
+    x_cut, _, _, keys_cut, _ = build_dataset(conn, D0 + timedelta(days=7), END)
+    add_signals(conn, "Rust", "npm", lambda o: 10**7, cut + 1, 20)  # future rows change
+    add_signals(conn, "Rust", "github", lambda o: 10**7, cut + 1, 20)
+    add_signals(conn, "Go", "pypi", lambda o: 10**7, cut + 1, 20)
+    x2, _, _, keys2, _ = build_dataset(conn, D0 + timedelta(days=7), END)
+    assert keys1 == keys_cut == keys2
+    for i, (_, d) in enumerate(keys1):
+        if d <= T:
+            assert np.array_equal(x_cut[i], x2[i]), keys1[i]
+            assert np.array_equal(x1[i], x_cut[i]), keys1[i]
+    # and the day itself: the latest two download days are not used (lag)
+    conn.execute(
+        "UPDATE tech_signals_daily SET value = 10000000 WHERE ecosystem = 'npm' AND day >= %s "
+        "AND day <= %s",
+        (T - timedelta(days=1), T),
+    )
+    x3, _, _, keys3, _ = build_dataset(conn, D0 + timedelta(days=7), END)
+    i = keys3.index((tid(conn, "Rust"), T))
+    assert x3[i][-4] == pytest.approx(x_cut[keys_cut.index((tid(conn, "Rust"), T))][-4])
+
+
+def test_features_for_day_includes_signals(conn: psycopg.Connection) -> None:
+    seed_spike(conn)
+    seed_signals(conn)
+    backfill(conn, D0, END)
+    x, _, _, keys, names = build_dataset(conn, T, END)
+    xs, ks, names2 = features_for_day(conn, T)
+    assert names == names2
+    for i, k in enumerate(ks):
+        assert np.array_equal(xs[i], x[keys.index(k)])
