@@ -210,6 +210,44 @@ def _flag_cumsum(days: set[int], n_days: int) -> FloatArray:
     return _cumsum(np.isin(np.arange(n_days), list(days)).astype(float))
 
 
+class LabelB:
+    """Label B lookups over day indexes [0, n_days) counted from `first`.
+
+    Shared by `build_dataset` (training) and the prediction labeler so both use one definition.
+    """
+
+    def __init__(
+        self, conn: psycopg.Connection[Any], first: date, last: date, horizon: int = 7
+    ) -> None:
+        self.first = first
+        self.horizon = horizon
+        n_days = (last - first).days + 1
+        top, run_days = _trend_top_days(conn, first, last)
+        self._top_cs = {t: _flag_cumsum(days, n_days) for t, days in top.items()}
+        self._run_cs = _flag_cumsum(run_days, n_days)
+
+    def known(self, j: int) -> bool:
+        h = self.horizon
+        future = float(_window(self._run_cs, j, 1, h))
+        past = float(_window(self._run_cs, j, -h + 1, 0))
+        return future >= MIN_TREND_DAYS and past >= MIN_TREND_DAYS
+
+    def label(self, tech_id: int, j: int) -> int:
+        """1/0 for a tech on day index j; -1 when trends coverage is too thin."""
+        if not self.known(j):
+            return -1
+        cs = self._top_cs.get(tech_id)
+        if cs is None:
+            return 0
+        h = self.horizon
+        in_future = float(_window(cs, j, 1, h)) > 0
+        in_past = float(_window(cs, j, -h + 1, 0)) > 0
+        return int(in_future and not in_past)
+
+    def label_on(self, tech_id: int, day: date) -> int:
+        return self.label(tech_id, (day - self.first).days)
+
+
 def features_for_day(
     conn: psycopg.Connection[Any], day: date
 ) -> tuple[FloatArray, Keys, list[str]]:
@@ -232,9 +270,7 @@ def build_dataset(
     """
     first = start - timedelta(days=HISTORY_DAYS - 1)
     panel = _load_panel(conn, first, end)
-    top, run_days = _trend_top_days(conn, first, end)
-    top_cs = {t: _flag_cumsum(days, panel.n_days) for t, days in top.items()}
-    run_cs = _flag_cumsum(run_days, panel.n_days)
+    label_b = LabelB(conn, first, end, horizon)
     cs = panel.cs("count")
 
     xs: list[FloatArray] = []
@@ -249,21 +285,10 @@ def build_dataset(
             xs.append(_features(panel, j, rows))
             past = _window(cs, j, -horizon + 1, 0)
             fut = _window(cs, j, 1, horizon)
-            b_known = (
-                _window(run_cs, j, 1, horizon) >= MIN_TREND_DAYS
-                and _window(run_cs, j, -horizon + 1, 0) >= MIN_TREND_DAYS
-            )
             for r in rows:
                 tech_id = panel.tech_of[int(r)]
                 ya.append(int(fut[r] >= 2 * past[r] and fut[r] >= 3))
-                if not b_known:
-                    yb.append(-1)
-                elif tech_id in top_cs:
-                    in_fut = _window(top_cs[tech_id], j, 1, horizon) > 0
-                    in_past = _window(top_cs[tech_id], j, -horizon + 1, 0) > 0
-                    yb.append(int(in_fut and not in_past))
-                else:
-                    yb.append(0)
+                yb.append(label_b.label(tech_id, j))
                 keys.append((tech_id, d))
         d += timedelta(days=1)
     x = np.vstack(xs) if xs else np.zeros((0, len(FEATURE_NAMES)))
