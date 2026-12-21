@@ -16,14 +16,17 @@ from src.analysis import TrendScorer
 from src.analysis.rising_stars import RisingStarDetector
 from src.bot import TwitterBot
 from src.collectors import BaseCollector
-from src.collectors.devto_collector import DevtoCollector
-from src.collectors.github_collector import GitHubCollector
+from src.collectors.devto_collector import DevtoCollector, DevtoTagsCollector
+from src.collectors.github_collector import GitHubCollector, GitHubTopicsCollector
 from src.collectors.github_trending_collector import GithubTrendingCollector
 from src.collectors.hn_collector import HNCollector
-from src.collectors.lobsters_collector import LobstersCollector
-from src.collectors.mastodon_collector import MastodonCollector
-from src.collectors.reddit_collector import RedditCollector
-from src.collectors.stackoverflow_collector import StackOverflowCollector
+from src.collectors.lobsters_collector import LobstersCollector, LobstersTagsCollector
+from src.collectors.mastodon_collector import MastodonCollector, MastodonTagsCollector
+from src.collectors.reddit_collector import RedditCollector, RedditTargetedCollector
+from src.collectors.stackoverflow_collector import (
+    StackOverflowCollector,
+    StackOverflowTagsCollector,
+)
 from src.gateway import DatabaseGateway
 from src.infra.circuit_breaker import CircuitBreaker
 from src.infra.config import Config
@@ -238,6 +241,16 @@ def run(dry_run: bool = False) -> None:
         LobstersCollector(),
         StackOverflowCollector(),
         MastodonCollector(),
+        # Targeted feeds run as separate collectors (own circuit breaker and time budget)
+        # so a failing niche feed never discards the general ones.
+        GitHubTopicsCollector(config.github_token),
+        RedditTargetedCollector(
+            config.reddit_client_id, config.reddit_client_secret, config.reddit_user_agent
+        ),
+        DevtoTagsCollector(),
+        LobstersTagsCollector(),
+        StackOverflowTagsCollector(),
+        MastodonTagsCollector(),
     ]
 
     renderer = ImageRenderer()

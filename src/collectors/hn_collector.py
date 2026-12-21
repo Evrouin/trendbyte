@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import requests
 
 from src.categorization.ner import extract_best_tech_name
-from src.collectors import BaseCollector, make_mention
+from src.collectors import BaseCollector, log_collected, make_mention
 from src.infra.logger import Logger
 from src.models import Mention
 from src.utils import RateLimitError, retry
@@ -15,6 +15,7 @@ from src.utils import RateLimitError, retry
 logger = Logger.get(__name__)
 
 HN_SEARCH_URL = "https://hn.algolia.com/api/v1/search"
+FEED = "hackernews:front"
 
 
 class HNCollector(BaseCollector):
@@ -57,11 +58,12 @@ class HNCollector(BaseCollector):
                 description=hit.get("title", ""),
                 stars=hit.get("points", 0),
                 score=float(hit.get("points", 0)),
+                feed=FEED,
             )
             if mention:
                 mentions.append(mention)
 
-        logger.info("Collected %d mentions from %s", len(mentions), self.source_name)
+        log_collected(logger, self.source_name, mentions)
         return mentions
 
     def _extract_tech_name(self, title: str) -> str:

@@ -10,7 +10,7 @@ import requests
 
 from src.categorization.display_names import to_display_name
 from src.categorization.stopwords import is_valid_tech_name
-from src.collectors import BaseCollector, clean_text, make_mention
+from src.collectors import BaseCollector, clean_text, log_collected, make_mention
 from src.infra.logger import Logger
 from src.models import Mention
 from src.utils import RateLimitError, retry
@@ -19,6 +19,7 @@ logger = Logger.get(__name__)
 
 TRENDING_URL = "https://github.com/trending"
 MAX_REPOS = 30
+FEED = "github_trending:daily"
 _STARS_TODAY_RE = re.compile(r"([\d,.]+\s*[kKmM]?)\s+stars?\s+(?:today|this week|this month)")
 
 
@@ -174,9 +175,10 @@ class GithubTrendingCollector(BaseCollector):
                 description=repo.description or repo.full_name,
                 stars=repo.stars,
                 score=float(repo.stars_today),
+                feed=FEED,
             )
             if mention:
                 mentions.append(mention)
 
-        logger.info("Collected %d mentions from %s", len(mentions), self.source_name)
+        log_collected(logger, self.source_name, mentions)
         return mentions
