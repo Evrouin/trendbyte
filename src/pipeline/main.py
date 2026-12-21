@@ -377,4 +377,6 @@ if __name__ == "__main__":
         if _abandoned_threads:
             # Timed-out collector threads are non-daemon and would keep the process alive.
             logging.shutdown()
+            sys.stdout.flush()
+            sys.stderr.flush()
             os._exit(exit_code)
