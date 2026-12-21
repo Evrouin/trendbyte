@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -37,6 +38,7 @@ def seed(conn: psycopg.Connection, seed_: int = 0) -> None:
     """Quiet baseline with bursts; each burst is preceded by a 3-day multi-source ramp."""
     rng = np.random.default_rng(seed_)
     ids: list[int] = []
+    totals = np.zeros((len(TECHS), N_DAYS))
     for ti, tech in enumerate(TECHS):
         base = 1.0 + 0.2 * (ti % 3)
         counts = rng.poisson(base, N_DAYS)
@@ -46,6 +48,7 @@ def seed(conn: psycopg.Connection, seed_: int = 0) -> None:
             extra[d : d + 3] += 3  # ramp (extra sources)
             counts[d + 3 : d + 10] += rng.poisson(6, 7)  # burst
             d += int(rng.integers(20, 30))
+        totals[ti] = counts + extra
         for day in range(N_DAYS):
             for k in range(int(counts[day])):
                 ids.append(
@@ -72,7 +75,22 @@ def seed(conn: psycopg.Connection, seed_: int = 0) -> None:
                 )
     link_mentions(conn, ids)
     backfill(conn, D0, TODAY - timedelta(days=1))
+    seed_trends(conn, totals)
     conn.commit()
+
+
+def seed_trends(conn: psycopg.Connection, totals: Any) -> None:
+    """Daily emergence trends: the 3 techs with the most mentions in the last 3 days."""
+    for day in range(2, N_DAYS):
+        if 50 <= day < 58:  # trends outage: label B is unknown around these days
+            continue
+        recent = totals[:, day - 2 : day + 1].sum(axis=1)
+        for ti in np.argsort(-recent, kind="stable")[:3]:
+            conn.execute(
+                "INSERT INTO trends (name, mentions, score, calculated_at, score_version) "
+                "VALUES (%s, %s, %s, %s, 2)",
+                (TECHS[int(ti)], int(recent[ti]), float(recent[ti]), at(D0 + timedelta(days=day))),
+            )
 
 
 @pytest.fixture
@@ -84,20 +102,27 @@ def seeded(db_url: str) -> str:
 
 def test_train_registers_and_promotes_over_baselines(seeded: str) -> None:
     out = tm.train_trend(seeded)
-    a = out["metrics_A"]
-    print({k: round(v, 3) for k, v in a.items()})
-    print({k: round(v["pr_auc"], 3) for k, v in out["baselines_A"].items()}, out["kind"])
+    b = out["metrics_B"]
+    print({k: round(v, 3) for k, v in b.items()})
+    print({k: round(v["pr_auc"], 3) for k, v in out["baselines_B"].items()}, out["kind"])
+    print("A (secondary)", {k: round(v, 3) for k, v in out["metrics_A"].items()})
     assert out["promoted"] and out["version"] == 1
     assert ModelRegistry(seeded).active_version("trend") == 1
-    assert a["pr_auc"] > out["baselines_A"]["rule"]["pr_auc"]
-    assert a["pr_auc"] > out["baselines_A"]["count7"]["pr_auc"]
-    assert a["pr_auc"] > 2 * a["prevalence"]
-    assert 0 <= a["brier"] < 0.25
-    _assert_serving_reads_base_rate(seeded, a["prevalence"])
+    assert b["pr_auc"] > out["baselines_B"]["rule"]["pr_auc"]
+    assert b["pr_auc"] > out["baselines_B"]["count7"]["pr_auc"]
+    assert b["pr_auc"] > 1.5 * b["prevalence"]
+    assert 0 <= b["brier"] < 0.25
+    reg = ModelRegistry(seeded).load_active("trend")
+    assert reg is not None and reg.params["label"] == "B" and reg.metrics["label"] == "B"
+    assert {"A", "B", "baselines_A", "baselines_B"} <= set(reg.metrics)
+    assert reg.metrics["pr_auc"] == pytest.approx(b["pr_auc"])
+    _assert_serving_reads_base_rate(seeded, b["prevalence"], out["metrics_A"]["prevalence"])
 
 
-def _assert_serving_reads_base_rate(url: str, prevalence: float) -> None:
-    """The API endpoints read the base rate from the registry row training actually wrote."""
+def _assert_serving_reads_base_rate(
+    url: str, prevalence: float, other: float | None = None
+) -> None:
+    """Both API readers use the prevalence of the label training wrote (B), not A's."""
     import asyncio
 
     from psycopg.rows import dict_row
@@ -112,6 +137,8 @@ def _assert_serving_reads_base_rate(url: str, prevalence: float) -> None:
     explain_rate, track_rate = asyncio.run(read())
     assert explain_rate == pytest.approx(prevalence, abs=1e-4)
     assert track_rate == pytest.approx(prevalence, abs=1e-4)
+    if other is not None:
+        assert abs(prevalence - other) > 1e-3  # the test would not notice a wrong key otherwise
 
 
 def test_promotion_refused_when_model_is_worse(
@@ -124,9 +151,9 @@ def test_promotion_refused_when_model_is_worse(
         x, ya, yb, keys, names = real(*args, **kwargs)
         days = sorted({d for _, d in keys})
         cutoff = days[int(len(days) * 0.7)]
-        early = np.array([d < cutoff for _, d in keys])
-        ya = ya.copy()
-        ya[early] = 1 - ya[early]
+        early = np.array([d < cutoff for _, d in keys]) & (yb != -1)
+        yb = yb.copy()
+        yb[early] = 1 - yb[early]
         return x, ya, yb, keys, names
 
     monkeypatch.setattr(tm, "build_dataset", inverted_train)
@@ -204,6 +231,10 @@ def test_api_serves_rule_by_default_and_model_on_switch(
                 "INSERT INTO predictions (name, confidence, model_version, status) VALUES (%s,%s,%s,%s)",
                 (name, conf, version, status),
             )
+        conn.execute(
+            "INSERT INTO model_registry (name, version, artifact, artifact_format, is_active) "
+            "VALUES ('trend', 3, ''::bytea, 'joblib', TRUE)"
+        )
         conn.execute("UPDATE tech_names SET canonical_name = canonical_name")
         conn.commit()
     monkeypatch.delenv("PREDICTIONS_SOURCE", raising=False)
@@ -216,42 +247,103 @@ def test_api_serves_rule_by_default_and_model_on_switch(
     assert predictions_source() == "rule"
 
 
+def _trend_row(conn: psycopg.Connection, name: str, day: date) -> None:
+    conn.execute(
+        "INSERT INTO trends (name, mentions, score, calculated_at, score_version) "
+        "VALUES (%s, 3, 9, %s, 2)",
+        (name, at(day)),
+    )
+
+
 def test_label_predictions(db_url: str) -> None:
+    """Label B: Rust enters the top 10 after t, Go was in it before t only."""
     base = TODAY - timedelta(days=30)
     ids: list[int] = []
     with psycopg.connect(db_url) as conn:
-        for tech, per_day in (("Rust", lambda i: 1 if i < 14 else 4), ("Go", lambda _: 1)):
+        for tech in ("Rust", "Go"):
             for i in range(21):
-                for k in range(per_day(i)):
-                    ids.append(
-                        add_mention(
-                            conn,
-                            "hackernews",
-                            tech,
-                            "x",
-                            url=f"https://x/{tech}/{i}/{k}",
-                            when=at(base + timedelta(days=i)),
-                        )
+                ids.append(
+                    add_mention(
+                        conn, "hackernews", tech, "x", url=f"https://x/{tech}/{i}",
+                        when=at(base + timedelta(days=i)),
                     )
+                )  # fmt: skip
         link_mentions(conn, ids)
         backfill(conn, base, TODAY - timedelta(days=1))
+        for i in range(5, 21):  # trends run on days 5..20
+            _trend_row(conn, "Docker", base + timedelta(days=i))
+        for i in range(8, 14):
+            _trend_row(conn, "Go", base + timedelta(days=i))
+        for i in range(14, 19):
+            _trend_row(conn, "Rust", base + timedelta(days=i))
         t = at(base + timedelta(days=13))
-        for name, when in [("Rust", t), ("Go", t), ("Rust", at(TODAY - timedelta(days=2)))]:
+        for name, when in [
+            ("Rust", t),
+            ("Go", t),
+            ("Rust", at(TODAY - timedelta(days=2))),  # horizon not over yet
+            ("Rust", at(base + timedelta(days=3))),  # fewer than 4 trends days around it: unknown
+        ]:
             conn.execute(
                 "INSERT INTO predictions (name, confidence, predicted_at) VALUES (%s, 0.5, %s)",
                 (name, when),
             )
+        # Labeled earlier under label A (label_version NULL): must be labeled again under B.
+        conn.execute(
+            "INSERT INTO predictions (name, confidence, predicted_at, label, outcome) "
+            "VALUES ('Rust', 0.5, %s, 0, 'not_trended')",
+            (at(base + timedelta(days=12)),),
+        )
         conn.commit()
-    assert tm.label_predictions(db_url) == 2
+    assert tm.label_predictions(db_url) == 3
+    query = (
+        "SELECT name, label, outcome, label_version, labeled_at IS NOT NULL, tech_id IS NOT NULL "
+        "FROM predictions ORDER BY id"
+    )
     with psycopg.connect(db_url) as conn:
-        rows = conn.execute(
-            "SELECT name, label, outcome, labeled_at IS NOT NULL, tech_id IS NOT NULL "
-            "FROM predictions ORDER BY id"
-        ).fetchall()
-    assert rows[0] == ("Rust", 1, "trended", True, True)
-    assert rows[1] == ("Go", 0, "not_trended", True, True)
-    assert rows[2][1] is None and rows[2][4] is True  # horizon not over yet
+        rows = conn.execute(query).fetchall()
+    assert rows[0] == ("Rust", 1, "trended", 2, True, True)
+    assert rows[1] == ("Go", 0, "not_trended", 2, True, True)
+    assert rows[2][1] is None and rows[2][3] is None and rows[2][5] is True
+    assert rows[3][1] is None and rows[3][3] is None  # B unknown: left unlabeled
+    assert rows[4] == ("Rust", 1, "trended", 2, True, True)  # legacy row relabeled
     assert tm.label_predictions(db_url) == 0  # idempotent
+    with psycopg.connect(db_url) as conn:
+        assert conn.execute(query).fetchall() == rows
+
+
+def test_labeler_agrees_with_training_labels(seeded: str) -> None:
+    """Every (tech, day) gets the same B label from the labeler as from build_dataset."""
+    from src.features.trend_dataset import build_dataset
+
+    end = TODAY - timedelta(days=1)
+    with psycopg.connect(seeded) as conn:
+        _, _, y_b, keys, _ = build_dataset(conn, D0 + timedelta(days=28), end, tm.HORIZON)
+        expected = dict(zip(keys, y_b.tolist(), strict=True))
+        picked = [k for k in keys if (k[1] - D0).days % 3 == 0]
+        for tech_id, day in picked:
+            conn.execute(
+                "INSERT INTO predictions (name, confidence, predicted_at, tech_id) "
+                "SELECT canonical_name, 0.5, %s, id FROM tech_names WHERE id = %s",
+                (at(day), tech_id),
+            )
+        conn.commit()
+    assert {-1, 0, 1} <= set(expected.values())  # the fixture exercises every case
+    tm.label_predictions(seeded)
+    with psycopg.connect(seeded) as conn:
+        got = {
+            (r[0], r[1]): (r[2], r[3])
+            for r in conn.execute(
+                "SELECT tech_id, (predicted_at AT TIME ZONE 'UTC')::date, label, label_version "
+                "FROM predictions"
+            ).fetchall()
+        }
+    assert len(got) == len(picked)
+    for key in picked:
+        label, version = got[key]
+        if expected[key] == -1:
+            assert label is None and version is None, key
+        else:
+            assert (label, version) == (expected[key], 2), key
 
 
 def test_migration_023_backfills_provenance(empty_db_url: str) -> None:
@@ -277,3 +369,130 @@ def test_bundle_with_other_features_is_ignored_for_promotion(seeded: str) -> Non
     reg.promote("trend", v)
     out = tm.train_trend(seeded)
     assert out["active_on_test"] is None and out["promoted"]
+
+
+def test_migration_026_adds_label_version_and_reasons(empty_db_url: str) -> None:
+    from pathlib import Path
+
+    from src.infra.migrate import run_migrations
+
+    run_migrations(empty_db_url)
+    sql = next(Path("migrations").glob("026_*.sql")).read_text()
+    with psycopg.connect(empty_db_url) as conn:
+        for _ in range(2):  # idempotent
+            conn.execute(sql)
+        conn.execute("INSERT INTO predictions (name, confidence) VALUES ('Rust', 0.5)")
+        row = conn.execute("SELECT label_version, reasons FROM predictions").fetchone()
+    assert row == (None, None)
+
+
+def _register_logreg(url: str) -> int:
+    """Register and activate a calibrated logistic-regression bundle on label B."""
+    from src.features.trend_dataset import build_dataset
+
+    with psycopg.connect(url) as conn:
+        x, _, y_b, keys, names = build_dataset(
+            conn, D0 + timedelta(days=28), TODAY - timedelta(days=1), tm.HORIZON
+        )
+    known = y_b != -1
+    x, y = x[known], y_b[known]
+    half = len(y) // 2
+    model = tm._calibrate(tm._make_lr(0.3).fit(x[:half], y[:half]), x[half:], y[half:])
+    bundle = {"model": model, "kind": "logreg", "feature_names": list(names), "label": "B"}
+    reg = ModelRegistry(url)
+    v = reg.save("trend", dump_joblib(bundle), "joblib", {"label": "B", "B": {"prevalence": 0.2}})
+    reg.promote("trend", v)
+    return v
+
+
+def test_contributions_sum_to_the_logit_and_unwrap_the_calibrator(seeded: str) -> None:
+    from src.features.trend_dataset import features_for_day
+
+    _register_logreg(seeded)
+    loaded = tm.load_active_bundle(seeded)
+    assert loaded is not None
+    pipe = tm.linear_pipeline(loaded[1]["model"])
+    assert pipe is not None
+    with psycopg.connect(seeded) as conn:
+        x, _, _ = features_for_day(conn, TODAY - timedelta(days=1))
+    contribs = tm.linear_contributions(pipe, x)
+    logit = pipe.decision_function(x)
+    intercept = float(pipe[-1].intercept_[0])
+    assert contribs.shape == x.shape
+    np.testing.assert_allclose(contribs.sum(axis=1) + intercept, logit, atol=1e-9)
+    assert tm.linear_pipeline(tm._make_hgb()) is None
+    assert (
+        tm.linear_pipeline(
+            tm._calibrate(tm._make_hgb().fit(x, np.arange(len(x)) % 2), x, np.arange(len(x)) % 2)
+        )
+        is None
+    )
+
+
+def test_shadow_reasons_come_from_the_linear_model(seeded: str) -> None:
+    _register_logreg(seeded)
+    day = TODAY - timedelta(days=1)
+    assert tm.shadow_predict(seeded, day, top_n=5) == 5
+    with psycopg.connect(seeded, row_factory=dict_row) as conn:
+        rows = conn.execute("SELECT confidence, features, reasons FROM predictions").fetchall()
+    for r in rows:
+        f, reasons = r["features"], r["reasons"]
+        print(round(r["confidence"], 3), reasons)
+        assert 1 <= len(reasons) <= 3
+        for text in reasons:
+            if "mention" in text and "this week" in text and "Most" not in text:
+                assert int(text.split()[0]) == f["c7"]
+            if text.startswith("Mentions up"):
+                assert f["g3"] > 1 or f["g7"] > 1
+            if text.startswith("Discussed on"):
+                assert int(text.split()[2]) == f["nsrc7"]
+
+
+def test_shadow_reasons_fall_back_to_template_for_boosted_trees(seeded: str) -> None:
+    from src.features.trend_dataset import build_dataset
+
+    with psycopg.connect(seeded) as conn:
+        x, _, y_b, _, names = build_dataset(
+            conn, D0 + timedelta(days=28), TODAY - timedelta(days=1), tm.HORIZON
+        )
+    known = y_b != -1
+    x, y = x[known], y_b[known]
+    model = tm._calibrate(tm._make_hgb().fit(x, y), x, y)
+    reg = ModelRegistry(seeded)
+    v = reg.save(
+        "trend",
+        dump_joblib({"model": model, "kind": "hgb", "feature_names": list(names), "label": "B"}),
+        "joblib",
+        {"label": "B"},
+    )
+    reg.promote("trend", v)
+    assert tm.shadow_predict(seeded, TODAY - timedelta(days=1), top_n=3) == 3
+    with psycopg.connect(seeded, row_factory=dict_row) as conn:
+        rows = conn.execute("SELECT features, reasons FROM predictions").fetchall()
+    from src.ml.explain import reasons_from_features
+
+    assert all(r["reasons"] == reasons_from_features(r["features"]) for r in rows)
+
+
+def test_model_mode_serves_one_batch_of_the_active_version(db_url: str) -> None:
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "INSERT INTO model_registry (name, version, artifact, artifact_format, is_active, "
+            "metrics) VALUES ('trend', 2, ''::bytea, 'joblib', TRUE, %s)",
+            (json.dumps({"label": "B", "B": {"prevalence": 0.06}}),),
+        )
+        for name, version, days_ago in [
+            ("Rust", "trend:v2", 0),
+            ("Go", "trend:v2", 0),
+            ("Python", "trend:v2", 1),  # older day of the active version
+            ("Docker", "trend:v1", 0),  # other version, same day
+            ("Redis", "trend:v3", 0),  # not the active version
+        ]:
+            conn.execute(
+                "INSERT INTO predictions (name, confidence, model_version, predicted_at) "
+                "VALUES (%s, 0.3, %s, NOW() - make_interval(days => %s))",
+                (name, version, days_ago),
+            )
+        conn.execute("UPDATE tech_names SET canonical_name = canonical_name")
+        conn.commit()
+    assert set(asyncio.run(_serve(db_url, "model"))) == {"Rust", "Go"}

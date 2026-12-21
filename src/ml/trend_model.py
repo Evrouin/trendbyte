@@ -1,4 +1,7 @@
-"""Train, evaluate, register and apply the trend model (label A: "volume doubles").
+"""Train, evaluate, register and apply the trend model (label B: "enters the emerging top 10").
+
+Label A ("mentions double") is still computed and reported as secondary metrics.
+Rows whose label B is unknown (too few days with trends data) are dropped everywhere.
 
 Time-based split, oldest to newest:  core | gap | validation | gap | test
 - core: fits the candidate models (C picked on validation for the logistic regression).
@@ -25,9 +28,10 @@ from sklearn.metrics import average_precision_score
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
-from src.features.trend_dataset import FEATURE_NAMES, HISTORY_DAYS, build_dataset
+from src.features.trend_dataset import FEATURE_NAMES, HISTORY_DAYS, LabelB, build_dataset
 from src.infra.logger import Logger
 from src.ml.baselines import count7_score, evaluate, random_score, rule_score
+from src.ml.explain import reasons_from_contributions, reasons_from_features
 from src.ml.registry import ModelRegistry, dump_joblib, load_joblib, should_promote
 
 logger = Logger.get(__name__)
@@ -82,6 +86,32 @@ def _proba(model: Any, x: FloatArray) -> FloatArray:
     return out
 
 
+def linear_pipeline(model: Any) -> Pipeline | None:
+    """The fitted log1p -> scaler -> logistic-regression pipeline inside `model`, else None.
+
+    Unwraps the calibrator (CalibratedClassifierCV -> FrozenEstimator -> pipeline).
+    """
+    inner = model
+    if isinstance(inner, CalibratedClassifierCV):
+        inner = inner.calibrated_classifiers_[0].estimator
+    if isinstance(inner, FrozenEstimator):
+        inner = inner.estimator
+    if isinstance(inner, Pipeline) and isinstance(inner[-1], LogisticRegression):
+        return inner
+    return None
+
+
+def linear_contributions(pipe: Pipeline, x: FloatArray) -> FloatArray:
+    """Per-feature logit contributions coef_i * transformed_x_i, one row per input row.
+
+    Each row sums to `pipe.decision_function(x) - intercept`.
+    """
+    z = np.asarray(pipe[:-1].transform(x), dtype=np.float64)
+    coef = np.asarray(pipe[-1].coef_[0], dtype=np.float64)
+    out: FloatArray = z * coef
+    return out
+
+
 def _clean(value: Any) -> Any:
     """Replace NaN/inf with None so the value is valid JSON for Postgres."""
     if isinstance(value, dict):
@@ -127,7 +157,7 @@ def _require(name: str, y: IntArray) -> None:
 
 
 def score_bundle(bundle: dict[str, Any], x: FloatArray, names: list[str]) -> FloatArray:
-    """Probability of label A for each row of `x` (columns must match the bundle)."""
+    """Probability of the model's label for each row of `x` (columns must match the bundle)."""
     if list(bundle["feature_names"]) != list(names):
         raise ValueError("feature names differ from the ones the model was trained with")
     return _proba(bundle["model"], x)
@@ -146,7 +176,10 @@ def load_active_bundle(database_url: str) -> tuple[int, dict[str, Any]] | None:
 def train_trend(
     database_url: str, start: date | None = None, end: date | None = None
 ) -> dict[str, Any]:
-    """Train on label A, register as `trend`, promote only if it beats active and baselines.
+    """Train on label B, register as `trend`, promote only if it beats active and baselines.
+
+    Promotion compares B PR-AUC on the shared test window: the active model is re-scored
+    there whatever label it was trained on.
 
     Raises ValueError when there is too little data to train or evaluate.
     """
@@ -154,19 +187,24 @@ def train_trend(
         d_start, d_end = default_range(conn)
         start, end = start or d_start, end or d_end
         x, y_a, y_b, keys, names = build_dataset(conn, start, end, HORIZON)
+    known = y_b != -1
+    x, y_a, y_b = x[known], y_a[known], y_b[known]
+    keys = [k for k, ok in zip(keys, known, strict=True) if ok]
     days = [d for _, d in keys]
+    if not days:
+        raise ValueError("too little B data: 0 rows, 0 positives (no days with trends data)")
     core, val, test = split_days(days)
     m_core, m_val, m_test = (_mask(days, s) for s in (core, val, test))
-    _require("train", y_a[m_core | m_val])
-    _require("test", y_a[m_test])
-    if int(y_a[m_val].sum()) < MIN_VAL_POSITIVES or len(set(y_a[m_val])) < 2:
+    _require("train", y_b[m_core | m_val])
+    _require("test", y_b[m_test])
+    if int(y_b[m_val].sum()) < MIN_VAL_POSITIVES or len(set(y_b[m_val])) < 2:
         raise ValueError(f"validation slice has < {MIN_VAL_POSITIVES} positives; need more history")
 
-    x_core, y_core, x_val, y_val = x[m_core], y_a[m_core], x[m_val], y_a[m_val]
+    x_core, y_core, x_val, y_val = x[m_core], y_b[m_core], x[m_val], y_b[m_val]
     if len(set(y_core)) < 2:
         raise ValueError("train period has a single class")
     x_test, ya_test, yb_test = x[m_test], y_a[m_test], y_b[m_test]
-    test_days = [d for d in days if d in set(test)]
+    test_days = [d for d, ok in zip(days, m_test, strict=True) if ok]
 
     best_c = max(
         C_GRID,
@@ -179,26 +217,23 @@ def train_trend(
         "hgb": _calibrate(_make_hgb().fit(x_core, y_core), x_val, y_val),
     }
     test_pr = {
-        k: float(average_precision_score(ya_test, _proba(m, x_test))) for k, m in candidates.items()
+        k: float(average_precision_score(yb_test, _proba(m, x_test))) for k, m in candidates.items()
     }
     kind = max(test_pr, key=lambda k: test_pr[k])
     model = candidates[kind]
     prob = _proba(model, x_test)
 
-    known_b = yb_test != -1
-    days_b = [d for d, k in zip(test_days, known_b, strict=True) if k]
     baselines = {
         "rule": rule_score(x_test),
         "count7": count7_score(x_test),
         "random": random_score(x_test),
     }
     metrics: dict[str, Any] = {
+        "label": "B",
+        "B": evaluate(yb_test, prob, test_days, probabilistic=True),
         "A": evaluate(ya_test, prob, test_days, probabilistic=True),
-        "B": evaluate(yb_test[known_b], prob[known_b], days_b, probabilistic=True),
+        "baselines_B": {k: evaluate(yb_test, s, test_days) for k, s in baselines.items()},
         "baselines_A": {k: evaluate(ya_test, s, test_days) for k, s in baselines.items()},
-        "baselines_B": {
-            k: evaluate(yb_test[known_b], s[known_b], days_b) for k, s in baselines.items()
-        },
         "candidates_test_pr_auc": test_pr,
     }
 
@@ -208,13 +243,13 @@ def train_trend(
     if active is not None:
         try:
             active_prob = score_bundle(active[1], x_test, names)
-            active_metrics = evaluate(ya_test, active_prob, test_days, probabilistic=True)
+            active_metrics = evaluate(yb_test, active_prob, test_days, probabilistic=True)
         except ValueError:
             logger.warning("Active trend v%d is incompatible; ignoring it for promotion", active[0])
     promote = should_promote(
-        metrics["A"],
+        metrics["B"],
         active_metrics,
-        [metrics["baselines_A"]["rule"], metrics["baselines_A"]["count7"]],
+        [metrics["baselines_B"]["rule"], metrics["baselines_B"]["count7"]],
         key="pr_auc",
     )
     trained_range = {
@@ -227,17 +262,17 @@ def train_trend(
         "model": model,
         "kind": kind,
         "feature_names": list(names),
-        "label": "A",
+        "label": "B",
         "horizon": HORIZON,
         "trained_range": trained_range,
     }
-    saved = {**metrics, "pr_auc": metrics["A"]["pr_auc"], "active_on_test": active_metrics}
+    saved = {**metrics, "pr_auc": metrics["B"]["pr_auc"], "active_on_test": active_metrics}
     version = registry.save(
         MODEL_NAME,
         dump_joblib(bundle),
         "joblib",
         _clean(saved),
-        params={"kind": kind, "C": best_c, "label": "A", "horizon": HORIZON, **trained_range},
+        params={"kind": kind, "C": best_c, "label": "B", "horizon": HORIZON, **trained_range},
         notes="promoted" if promote else "not promoted",
     )
     if promote:
@@ -247,8 +282,8 @@ def train_trend(
         "version": version,
         "kind": kind,
         "promoted": promote,
-        "rows": int(len(y_a)),
-        "positives": int(y_a.sum()),
+        "rows": int(len(y_b)),
+        "positives": int(y_b.sum()),
         "trained_range": trained_range,
         "metrics_A": metrics["A"],
         "metrics_B": metrics["B"],
@@ -283,23 +318,34 @@ def shadow_predict(
         if not keys:
             return 0
         prob = score_bundle(bundle, x, names)
+        pipe = linear_pipeline(bundle["model"])
+        contribs = linear_contributions(pipe, x) if pipe is not None else None
         order = np.argsort(-prob, kind="stable")[:top_n]
         tag = f"trend:v{version}"
         for i in order:
             if prob[i] < min_probability:
                 continue
             tech_id = keys[int(i)][0]
+            feats = {n: float(v) for n, v in zip(names, x[int(i)], strict=True)}
+            # Linear model: reasons from its own contributions. Boosted trees have none, so
+            # they use the generic feature template.
+            reasons = (
+                reasons_from_contributions(feats, dict(zip(names, contribs[int(i)], strict=True)))
+                if contribs is not None
+                else reasons_from_features(feats)
+            )
             row = conn.execute(
                 "INSERT INTO predictions (name, confidence, signals, url, model_version, "
-                "features, tech_id) "
-                "SELECT canonical_name, %s, ARRAY['model'], '', %s, %s, id FROM tech_names "
+                "features, tech_id, reasons) "
+                "SELECT canonical_name, %s, ARRAY['model'], '', %s, %s, id, %s FROM tech_names "
                 "WHERE id = %s AND NOT EXISTS (SELECT 1 FROM predictions "
                 "WHERE tech_id = %s AND model_version = %s "
                 "AND predicted_at > NOW() - INTERVAL '1 day') RETURNING id",
                 (
                     float(prob[i]),
                     tag,
-                    Jsonb({n: float(v) for n, v in zip(names, x[int(i)], strict=True)}),
+                    Jsonb(feats),
+                    Jsonb(reasons),
                     tech_id,
                     tech_id,
                     tag,
@@ -310,13 +356,18 @@ def shadow_predict(
     return written
 
 
-def label_predictions(database_url: str, horizon: int = HORIZON) -> int:
-    """Label predictions whose horizon has passed, using the dataset's label A.
+LABEL_VERSION = 2  # label B; NULL on predictions.label_version = legacy label A
 
-    A prediction made on day t is 1 if mentions in t+1..t+h >= 2x mentions in t-h+1..t
-    and >= 3, from `tech_daily_stats`. Rows without tech_id get one from approved
-    aliases first. Predictions are left unlabeled until stats exist through t+h.
-    Returns the number of rows labeled.
+
+def label_predictions(database_url: str, horizon: int = HORIZON) -> int:
+    """Label predictions whose horizon has passed, using the dataset's label B.
+
+    Same definition as training (`trend_dataset.LabelB`): a prediction made on day t is 1
+    if its tech enters the emergence top 10 in t+1..t+h and was not in it in t-h+1..t.
+    Predictions stay unlabeled while B is unknown (fewer than 4 trends days in a window)
+    or the stats do not yet reach t+h. Rows without tech_id get one from approved aliases
+    first. Rows labeled earlier under label A (label_version NULL) are labeled again, so
+    one definition applies. Returns the number of rows labeled.
     """
     labeled = 0
     with psycopg.connect(database_url) as conn:
@@ -329,33 +380,28 @@ def label_predictions(database_url: str, horizon: int = HORIZON) -> int:
         if last_day is None:
             return 0
         today = datetime.now(UTC).date()
-        rows = conn.execute(
-            "SELECT id, tech_id, (predicted_at AT TIME ZONE 'UTC')::date FROM predictions "
-            "WHERE label IS NULL AND tech_id IS NOT NULL AND status = 'active'"
-        ).fetchall()
+        rows = [
+            (pid, tech_id, t)
+            for pid, tech_id, t in conn.execute(
+                "SELECT id, tech_id, (predicted_at AT TIME ZONE 'UTC')::date FROM predictions "
+                "WHERE (label IS NULL OR label_version IS NULL) AND tech_id IS NOT NULL "
+                "AND status = 'active'"
+            ).fetchall()
+            if t + timedelta(days=horizon) < today and t + timedelta(days=horizon) <= last_day
+        ]
+        if not rows:
+            return 0
+        first = min(t for _, _, t in rows) - timedelta(days=horizon - 1)
+        last = max(t for _, _, t in rows) + timedelta(days=horizon)
+        label_b = LabelB(conn, first, last, horizon)
         for pid, tech_id, t in rows:
-            end = t + timedelta(days=horizon)
-            if end >= today or end > last_day:
+            label = label_b.label_on(tech_id, t)
+            if label == -1:
                 continue
-            past, fut = conn.execute(
-                "SELECT COALESCE(SUM(mentions) FILTER (WHERE day BETWEEN %s AND %s), 0), "
-                "COALESCE(SUM(mentions) FILTER (WHERE day BETWEEN %s AND %s), 0) "
-                "FROM tech_daily_stats WHERE tech_id = %s AND day BETWEEN %s AND %s",
-                (
-                    t - timedelta(days=horizon - 1),
-                    t,
-                    t + timedelta(days=1),
-                    end,
-                    tech_id,
-                    t - timedelta(days=horizon - 1),
-                    end,
-                ),
-            ).fetchone() or (0, 0)
-            label = int(fut >= 2 * past and fut >= 3)
             conn.execute(
                 "UPDATE predictions SET label = %s, labeled_at = NOW(), "
-                "outcome = %s, resolved_at = NOW() WHERE id = %s",
-                (label, "trended" if label else "not_trended", pid),
+                "outcome = %s, resolved_at = NOW(), label_version = %s WHERE id = %s",
+                (label, "trended" if label else "not_trended", LABEL_VERSION, pid),
             )
             labeled += 1
     return labeled
