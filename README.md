@@ -139,10 +139,26 @@ python -m src.pipeline.health_check                # Data and model health (exit
 | RATE_LIMIT_ENABLED | No | `true` to enforce rate limits; off by default until client IPs are verified in production |
 | CLIENT_IP_HEADER | No | Header carrying the visitor IP from the CDN, default `CF-Connecting-IP` (Cloudflare). Empty disables it |
 | HMAC_SECRET_PREVIOUS | No | Previous signing secret, accepted alongside `HMAC_SECRET` only while rotating; remove afterwards |
+| ADMIN_TOKEN | No | Enables the review admin at `/admin`. Unset: every `/admin` route is a 404 |
+| RATE_LIMIT_ADMIN | No | Per-client limit for `/admin` routes, default `30/minute` (applies when `RATE_LIMIT_ENABLED=true`) |
 | TWITTER_API_KEY | No | X API consumer key |
 | TWITTER_API_SECRET | No | X API consumer secret |
 | TWITTER_ACCESS_TOKEN | No | X API access token |
 | TWITTER_ACCESS_SECRET | No | X API access token secret |
+
+## Review admin
+
+A browser UI for reviewing model output: candidate tech names (approve or reject, most uncertain first so each decision teaches the model the most) and category suggestions (accept, reject, or set a category by hand). Every decision is written to the `review_audit` table.
+
+Set `ADMIN_TOKEN` (a long random string) on the API and open `/admin`. Sign in with the token; the browser gets an HttpOnly, Secure, SameSite=Strict session cookie (12 hours) that holds a signed session, not the token. Scripts can call the JSON API with `Authorization: Bearer <token>`:
+
+- `GET /admin/api/candidates?order=uncertain|score|mentions&limit=50&offset=0`
+- `POST /admin/api/candidates/decide` with `{"approve": [...], "reject": [...], "note": null}`
+- `GET /admin/api/categories/suggestions?limit=50`
+- `POST /admin/api/categories/decide` with `{"accept": [tech_id], "reject": [tech_id], "set": [{"tech_id": 1, "category": "web"}]}`
+- `GET /admin/api/audit?limit=100`
+
+The admin is outside `/api`, so HMAC signing and the dashboard proxy do not apply to it. It needs HTTPS (the cookie is Secure). After reviewing, re-run the scoring and category jobs so the models learn from the new labels.
 
 ## Rate limits
 
