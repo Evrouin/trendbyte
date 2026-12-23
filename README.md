@@ -253,7 +253,7 @@ Integration tests create and drop a throwaway database per test and refuse non-l
 
 ## Tech Stack
 
-- Python 3.12, FastAPI, psycopg 3, spaCy, scikit-learn, VADER, Playwright
+- Python 3.14, FastAPI, psycopg 3, spaCy, scikit-learn, VADER, Playwright
 - PostgreSQL (Neon)
 - GitHub Actions, Render (deployment)
 - SonarCloud (quality)
