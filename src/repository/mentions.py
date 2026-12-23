@@ -5,6 +5,11 @@ from typing import Any
 from psycopg import AsyncConnection
 
 
+def _escape_like(value: str) -> str:
+    """Escape LIKE wildcards so user text is matched literally."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 class Mentions:
     def __init__(self, conn: AsyncConnection[dict[str, Any]]) -> None:
         self._conn = conn
@@ -15,6 +20,7 @@ class Mentions:
         limit: int = 20,
         from_date: str | None = None,
         to_date: str | None = None,
+        q: str | None = None,
     ) -> list[dict[str, Any]]:
         query = (
             "SELECT m.source, m.name, m.url, m.description, m.stars, m.collected_at "
@@ -33,6 +39,12 @@ class Mentions:
         if to_date:
             query += "AND m.collected_at <= %s::date + 1 "
             params.append(to_date)
+
+        if q and q.strip():
+            # case-insensitive substring match on the tech name or the post title
+            pattern = "%" + _escape_like(q.strip()) + "%"
+            query += "AND (m.name ILIKE %s OR m.description ILIKE %s) "
+            params.extend([pattern, pattern])
 
         query += "ORDER BY m.collected_at DESC LIMIT %s"
         params.append(limit)

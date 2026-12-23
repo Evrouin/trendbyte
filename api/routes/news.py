@@ -23,7 +23,10 @@ async def get_latest_news(
     limit: int = Query(20, ge=1, description="Max results"),
     from_date: str | None = Query(None, description="Start date (YYYY-MM-DD)"),
     to_date: str | None = Query(None, description="End date (YYYY-MM-DD)"),
+    q: str | None = Query(None, max_length=100, description="Search the tech name and title"),
     repo: Mentions = Depends(get_mentions),
 ) -> dict[str, Any]:
-    rows = await repo.get_recent(source=source, limit=limit, from_date=from_date, to_date=to_date)
+    rows = await repo.get_recent(
+        source=source, limit=limit, from_date=from_date, to_date=to_date, q=q
+    )
     return {"news": rows, "count": len(rows)}
