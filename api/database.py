@@ -23,7 +23,9 @@ async def init_pool() -> None:
         min_size=1,
         max_size=5,
         open=False,
-        kwargs={"row_factory": dict_row},
+        # No server-side prepared statements: after a few runs Postgres can switch a prepared
+        # query to a generic plan, which was 2-3x slower for selective searches (news `q`).
+        kwargs={"row_factory": dict_row, "prepare_threshold": None},
     )
     await pool.open()
 
