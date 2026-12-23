@@ -4,16 +4,16 @@ version = "0.1.0"
 description = "Tech Trend Intelligence Twitter Bot"
 requires-python = ">=3.12,<4.0"
 dependencies = [
-    "tweepy==4.14.0",
+    "tweepy==4.17.0",
     "PyGithub==2.3.0",
     "praw==7.7.1",
     "psycopg[binary]==3.2.13",
     "psycopg-pool==3.2.6",
     "jinja2==3.1.4",
-    "playwright==1.44.0",
+    "playwright==1.66.1",
     "python-dotenv==1.0.1",
     "requests==2.32.3",
-    "spacy==3.8.7",
+    "spacy==3.8.21",
     "fastapi==0.111.0",
     "uvicorn==0.30.1",
     "slowapi==0.1.9",
@@ -68,7 +68,7 @@ known-first-party = ["src", "api"]
 combine-as-imports = true
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.14"
 files = ["src", "api"]
 strict = false
 warn_return_any = true
@@ -90,6 +90,11 @@ module = [
     "pydantic_settings.*",
 ]
 ignore_missing_imports = true
+
+# spaCy's config library (typed, so mypy follows into it) trips mypy 1.10 on Python 3.14.
+[[tool.mypy.overrides]]
+module = ["confection.*"]
+ignore_errors = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
